@@ -515,3 +515,116 @@ fn a_clear_after_an_upgrade_makes_the_next_stop_reload() {
         .collect();
     assert_eq!(reloads.len(), 1, "the session still runs 0.9.0's text");
 }
+
+fn set_brief(r: &Rig, edit: roster::BriefEdit) {
+    roster::edit_brief(&r.flock.folder, &edit).expect("brief");
+}
+
+fn some(text: &str) -> Option<Option<String>> {
+    Some(Some(text.to_string()))
+}
+
+fn full_brief() -> roster::BriefEdit {
+    roster::BriefEdit {
+        what: some("Ship the thing"),
+        why: some("Customers wait"),
+        where_it_stands: some("Phase one is done.\nPhase two starts Monday."),
+        add_links: vec![roster::Link {
+            label: "Plan".into(),
+            url: "https://example.com/plan".into(),
+        }],
+        add_repos: vec![std::path::PathBuf::from("/work/api")],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn every_source_puts_the_brief_right_after_the_crook_path() {
+    for source in ["startup", "resume", "clear", "compact"] {
+        let r = rig();
+        set_brief(&r, full_brief());
+        add(&r, "lost", State::Active, true);
+        let input = serde_json::json!({"session_id": SESSION, "source": source}).to_string();
+        let ran = run_hook(&r.fx, &r.hc, "session-start", Some(&r.coordinator), &input);
+        let context = ran.context().expect(source);
+        let lines: Vec<&str> = context.lines().collect();
+        assert_eq!(lines[0], path_line(&r), "{source}");
+        assert_eq!(
+            lines[1..7],
+            [
+                "crook: What: Ship the thing",
+                "crook: Why: Customers wait",
+                "crook: Where it stands: Phase one is done.",
+                "crook:   Phase two starts Monday.",
+                "crook: Link: Plan https://example.com/plan",
+                "crook: Repository: /work/api",
+            ][..],
+            "{source}: {context}"
+        );
+        assert!(
+            lines[7].starts_with("crook: resumed demo.lost"),
+            "{source}: {context}"
+        );
+    }
+}
+
+#[test]
+fn a_flock_with_no_brief_adds_no_lines() {
+    let r = rig();
+    let ran = start(&r, &r.coordinator);
+    assert_eq!(ran.context(), Some(path_line(&r)));
+}
+
+#[test]
+fn a_child_gets_no_brief() {
+    let r = rig();
+    set_brief(&r, full_brief());
+    add(&r, "a", State::Active, true);
+    let a = live_child(&r, "a");
+    assert_eq!(start(&r, &a).stdout, "");
+}
+
+#[test]
+fn a_long_where_it_stands_is_cut_and_the_resume_and_result_lines_still_fit() {
+    let r = rig();
+    set_brief(
+        &r,
+        roster::BriefEdit {
+            what: some("Ship the thing"),
+            where_it_stands: some(&"x".repeat(20_000)),
+            ..Default::default()
+        },
+    );
+    add(&r, "lost", State::Active, true);
+    std::fs::write(r.flock.result_path("a"), "---\nstatus: done\n---\n").expect("result");
+    let ran = start(&r, &r.coordinator);
+    let context = ran.context().expect("context");
+    let closing = "crook: (cut; read the rest with crook status demo --json)";
+    let block_start = context.find("crook: What:").expect("block");
+    let block_end = context.find(closing).expect("closing line") + closing.len();
+    assert!(
+        context[block_start..block_end].chars().count() <= 4_000,
+        "{}",
+        context[block_start..block_end].chars().count()
+    );
+    assert!(context.chars().count() <= 10_000);
+    assert!(context.contains("crook: resumed demo.lost"), "{context}");
+    assert!(context.contains("Undelivered child result: "), "{context}");
+}
+
+#[test]
+fn a_brief_that_fits_is_not_cut() {
+    let r = rig();
+    set_brief(&r, full_brief());
+    let ran = start(&r, &r.coordinator);
+    assert!(!ran.context().expect("context").contains("(cut;"));
+}
+
+#[test]
+fn an_unreadable_roster_warns_and_the_path_line_still_comes() {
+    let r = rig();
+    std::fs::write(roster::path(&r.flock.folder), "not json").expect("break");
+    let ran = start(&r, &r.coordinator);
+    assert!(ran.stderr.contains("crook hook"), "{}", ran.stderr);
+    assert_eq!(ran.context(), Some(path_line(&r)));
+}

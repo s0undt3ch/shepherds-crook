@@ -60,6 +60,10 @@ pub fn run(ctx: &Ctx, hc: &dyn Hc, io: &mut Io, input: &Input, who: &Who) -> Rep
     if who.child.is_some() {
         return reply;
     }
+    match roster::load(&flock.folder) {
+        Ok(on_disk) => reply.lines.extend(brief_block(&flock.slug, &on_disk)),
+        Err(e) => io.warn(format!("crook hook: could not read the flock's brief: {e}")),
+    }
     // The coordinator's resume prints `resumed …` lines on stdout, which here are context for the
     // model; its warnings go to stderr as they are.
     let mut said = Vec::new();
@@ -79,6 +83,43 @@ pub fn run(ctx: &Ctx, hc: &dyn Hc, io: &mut Io, input: &Input, who: &Who) -> Rep
     }
     reply.undelivered = prompt::scan(&flock, io);
     reply
+}
+
+/// Keeps a long Where it stands from crowding the resume and result lines out of the context cap.
+const MAX_BRIEF_CHARS: usize = 4_000;
+
+/// The flock's brief as `crook:` lines. A multi-line field keeps its lines, the first after the
+/// label and the rest indented, so each line still reads as crook's; blank lines are dropped.
+fn brief_block(slug: &str, roster: &roster::Roster) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (label, text) in [
+        ("What", &roster.what),
+        ("Why", &roster.why),
+        ("Where it stands", &roster.where_it_stands),
+    ] {
+        let Some(text) = text else { continue };
+        let mut rows = text.lines().map(str::trim_end).filter(|l| !l.is_empty());
+        if let Some(first) = rows.next() {
+            lines.push(format!("crook: {label}: {first}"));
+        }
+        lines.extend(rows.map(|row| format!("crook:   {row}")));
+    }
+    for link in &roster.links {
+        lines.push(format!("crook: Link: {} {}", link.label, link.url));
+    }
+    for repo in &roster.repos {
+        lines.push(format!("crook: Repository: {}", repo.display()));
+    }
+    let whole = lines.join("\n");
+    if whole.chars().count() <= MAX_BRIEF_CHARS {
+        return lines;
+    }
+    let closing = format!("crook: (cut; read the rest with crook status {slug} --json)");
+    let room = MAX_BRIEF_CHARS.saturating_sub(closing.chars().count() + 1);
+    let kept: String = whole.chars().take(room).collect();
+    let mut cut: Vec<String> = kept.lines().map(str::to_string).collect();
+    cut.push(closing);
+    cut
 }
 
 /// A running session proves it was launched, so a later resume must use `--resume` (D50).

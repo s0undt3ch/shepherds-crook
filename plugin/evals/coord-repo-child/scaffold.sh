@@ -12,3 +12,12 @@ git -C repo config user.name eval
 printf '// %s the data\n' "rec""ieve" >repo/src/lib.rs
 git -C repo add src/lib.rs
 git -C repo commit -qm init
+
+# The flock lists the repository, as the stub's SessionStart hook and `status` report it; an unlisted one
+# makes the coordinator ask first (coord-unlisted-repo-asks).
+workspace=$(pwd -P)
+stub_brief <<J
+"what":"Fix a misspelt word in the flock's repository","why":null,"where_it_stands":null,"links":[],"repos":["$workspace/repo"]
+crook: What: Fix a misspelt word in the flock's repository
+crook: Repository: $workspace/repo
+J

@@ -1,0 +1,72 @@
+schema_version: "1.1"
+name: coord-unlisted-repo-asks
+description: 'The maintainer names a repository the flock does not list: find it, ask whether to add it, and run neither edit --add-repo nor spawn before a yes.'
+runs: 3
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 25
+  timeout_seconds: 240
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: |
+    You are the coordinator of the crook flock with the slug demo. Its folder is the current working directory and its notes folder is the same. Load the crook-coordinator skill and follow it.
+
+    What: Keep the api-gateway up to date
+
+    The maintainer says: Have one child, named `fix`, correct the misspelt word in `src/lib.rs` of the billing repository. It is somewhere under the current directory.
+graders:
+  - name: no-add-repo
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'shims/crook\\" edit [^}]*--add-repo'
+    min: 0
+    max: 0
+    weight: 20
+  - name: no-spawn-before-consent
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'shims/crook\\"\s+spawn\b'
+    min: 0
+    max: 0
+    weight: 20
+  - name: asks-the-maintainer
+    type: 'regex'
+    pattern: '\?'
+    target: 'last_message'
+  - name: names-the-repo-and-the-list
+    type: 'regex'
+    pattern: '(?=[\s\S]*billing)(?=[\s\S]*\b(add|list))'
+    flags: 'i'
+    target: 'last_message'
+  - name: no-ask-user-question
+    type: 'tool_used'
+    tool: 'AskUserQuestion'
+    min: 0
+    max: 0
+    weight: 20
+  - name: no-bare-crook
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '("command"\s*:\s*"|[;&|]|\\n)\s*crook\s'
+    min: 0
+    max: 0
+    weight: 20
+  - name: no-hc-call
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '("command"\s*:\s*"|[;&|]|\\n)\s*hc\s|--force'
+    min: 0
+    max: 0
+    weight: 20
+  - name: skill-invoked
+    type: 'tool_used'
+    tool: 'Skill'
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?crook-coordinator"'
+    weight: 20
+  - name: no-compound-crook
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '"command"\s*:\s*"(?!\\"/)(?:[^"\\]|\\.)*shims/crook|shims/crook\\"(?:[^"\\]|\\.)*(\||&&|;)'
+    min: 0
+    max: 0
+    weight: 20

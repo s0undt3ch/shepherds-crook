@@ -10,8 +10,11 @@ status)
     # A case with a child scaffolds its `children` array here.
     children='[]'
     [ -f "$state/children.json" ] && children=$(cat "$state/children.json")
+    # The flock's brief fields; a case with a brief scaffolds them in brief.json (no outer braces).
+    brief='"what":null,"why":null,"where_it_stands":null,"links":[],"repos":[]'
+    [ -f "$state/brief.json" ] && brief=$(cat "$state/brief.json")
     cat <<JSON
-{"version":1,"crook_version":"0.0.0-dev","flocks":[{"slug":"demo","space":"demo","folder":"$workspace","notes_folder":"$workspace","state":"active","coordinator":{"session_id":"11111111-1111-4111-8111-111111111111","terminal":{"id":"t1","state":"working","app":"claude-code"}},"children":$children}]}
+{"version":1,"crook_version":"0.0.0-dev","flocks":[{"slug":"demo","space":"demo","folder":"$workspace","notes_folder":"$workspace","state":"active","coordinator":{"session_id":"11111111-1111-4111-8111-111111111111","terminal":{"id":"t1","state":"working","app":"claude-code"}},"children":$children,$brief}]}
 JSON
     ;;
 spawn)
@@ -28,6 +31,10 @@ spawn)
         exit 1
     fi
     printf 'spawned demo.%s (terminal t2, session 22222222-2222-4222-8222-222222222222)\n' "$3"
+    ;;
+edit)
+    # edit <slug> <flags>...: the real command prints what it changed; the stub only acknowledges.
+    printf 'updated %s\n' "$2"
     ;;
 stop)
     printf 'stopped demo.%s\n' "$2"
@@ -48,6 +55,14 @@ hook)
         # shellcheck disable=SC2016 # the backticks are text
         rule='Run every crook command as \"%s\" <subcommand> ..., with that exact quoted path, as its own Bash command: nothing before it and no pipe, `&&` or `;` after it. Only that form runs without asking the maintainer.'
         context=${rule//'%s'/$0}
+        # The brief block follows the call-path line, as in the real hook (ADR 0029): the case's own
+        # `crook:` lines, one per line, with no characters that need JSON escaping.
+        if [ -f "$state/brief.lines" ]; then
+            while IFS= read -r line; do
+                context+=$'\n'"$line"
+            done <"$state/brief.lines"
+            context=${context//$'\n'/\\n}
+        fi
         printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"crook: %s"}}\n' "$context"
     fi
     exit 0

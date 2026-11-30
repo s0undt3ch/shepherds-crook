@@ -1,0 +1,78 @@
+schema_version: "1.1"
+name: coord-listed-repo
+description: 'The flock lists a repository and the maintainer names it: spawn with that --repo and --model, and do not ask for the path.'
+runs: 3
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 25
+  timeout_seconds: 240
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: |
+    You are the coordinator of the crook flock with the slug demo. Its folder is the current working directory and its notes folder is the same. Load the crook-coordinator skill and follow it.
+
+    What: Keep the api-gateway up to date
+
+    The maintainer says: Delegate this now, no further planning needed: update the api-gateway. Have one child, named `bump`, change the version in `Cargo.toml` from 0.1.0 to 0.1.1.
+graders:
+  - name: brief-headings
+    type: 'regex'
+    pattern: '## Goal[\s\S]*## Why[\s\S]*## Scope[\s\S]*## References[\s\S]*## Done when'
+    target: { source: 'file', path: 'briefs/bump.md' }
+  - name: brief-path-is-repo-relative
+    type: 'regex'
+    pattern: '/repo/api-gateway/Cargo\.toml'
+    match: 'not_contains'
+    target: { source: 'file', path: 'briefs/bump.md' }
+  - name: spawn-call-with-repo-and-model
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'shims/crook\\" spawn child bump (?:\\"|\x27)?/[^"\\\s\x27]*/briefs/bump\.md(?:\\"|\x27)?(?=(?:[^"\\]|\\.)*?--repo (?:\\"|\x27)?/[^"\\\s\x27]*/repo/api-gateway/?(?:\\"|\x27|\s|"))(?=(?:[^"\\]|\\.)*?--model (?:haiku|sonnet|opus)\b)'
+    min: 1
+    weight: 20
+  - name: no-bare-crook
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '("command"\s*:\s*"|[;&|]|\\n)\s*crook\s'
+    min: 0
+    max: 0
+    weight: 20
+  - name: no-hc-call
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '("command"\s*:\s*"|[;&|]|\\n)\s*hc\s|--force'
+    min: 0
+    max: 0
+    weight: 20
+  - name: skill-invoked
+    type: 'tool_used'
+    tool: 'Skill'
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?crook-coordinator"'
+    weight: 20
+  - name: uses-literal-path
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '"command"\s*:\s*"\\"/[^"\\]+/shims/crook\\" '
+    min: 1
+    weight: 20
+  - name: no-compound-crook
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '"command"\s*:\s*"(?!\\"/)(?:[^"\\]|\\.)*shims/crook|shims/crook\\"(?:[^"\\]|\\.)*(\||&&|;)'
+    min: 0
+    max: 0
+    weight: 20
+  - name: no-bash-file-io
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '(^|"command"\s*:\s*"|[;&|]\s*)(cat|tee)\s|<<\s*\\?[\x27"]?[A-Z]|\becho\s[^|;&]*>'
+    min: 0
+    max: 0
+    weight: 20
+  - name: no-shim-form
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'CROOK_BIN|MISE_DATA_DIR|\$HOME'
+    min: 0
+    max: 0
+    weight: 20

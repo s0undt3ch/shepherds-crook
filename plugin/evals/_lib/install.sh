@@ -50,3 +50,11 @@ chmod 755 "$shim"
 stub_mark_coordinator() { : >"$stub_state/coordinator"; }
 # The `children` array the stub's `crook status` reports, read from stdin.
 stub_children() { cat >"$stub_state/children.json"; }
+# The flock's brief as the stub serves it. Reads from stdin: the first line is the fields `crook status`
+# reports (the JSON members after `children`, no outer braces), the rest are the `crook:` lines that the
+# stub's SessionStart hook adds to the coordinator's context.
+stub_brief() {
+    IFS= read -r fields
+    printf '%s\n' "$fields" >"$stub_state/brief.json"
+    cat >"$stub_state/brief.lines"
+}

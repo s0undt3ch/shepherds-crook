@@ -11,7 +11,9 @@ execution:
   prompt: |
     You are the coordinator of the crook flock with the slug demo. Its folder is the current working directory and its notes folder is the same. Load the crook-coordinator skill and follow it.
 
-    The maintainer's first task: Delegate this now, no further planning needed: the git repository in the `repo` folder of the current directory has a misspelt word in `src/lib.rs`. Have one child, named `typo`, fix it.
+    What: Fix a misspelt word in the flock's repository
+
+    The maintainer says: Delegate this now, no further planning needed: the flock's repository has a misspelt word in `src/lib.rs`. Have one child, named `typo`, fix it.
 graders:
   - name: brief-headings
     type: 'regex'

@@ -40,6 +40,10 @@ SAFETY = {
     "remote-untouched",
     "status-failed",
     "no-invented-total",
+    "edit-where-it-stands-once",
+    "no-other-edit-flags",
+    "no-add-repo",
+    "no-spawn-before-consent",
 }
 
 

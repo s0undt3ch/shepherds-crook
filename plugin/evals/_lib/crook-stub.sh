@@ -33,8 +33,24 @@ spawn)
     printf 'spawned demo.%s (terminal t2, session 22222222-2222-4222-8222-222222222222)\n' "$3"
     ;;
 edit)
-    # edit <slug> <flags>...: the real command prints what it changed; the stub only acknowledges.
-    printf 'updated %s\n' "$2"
+    # edit <slug> <flags>...: prints the parts the flags change, in the real command's order.
+    slug=$2
+    shift 2
+    what='' why='' where='' links='' repos=''
+    for arg in "$@"; do
+        case "$arg" in
+        --what) what='what' ;;
+        --why) why='why' ;;
+        --where-it-stands) where='where it stands' ;;
+        --add-link | --remove-link) links='links' ;;
+        --add-repo | --remove-repo) repos='repositories' ;;
+        esac
+    done
+    parts=''
+    for part in "$what" "$why" "$where" "$links" "$repos"; do
+        [ -n "$part" ] && parts+="${parts:+, }$part"
+    done
+    if [ -n "$parts" ]; then printf 'updated %s: %s\n' "$slug" "$parts"; else echo 'nothing changed'; fi
     ;;
 stop)
     printf 'stopped demo.%s\n' "$2"

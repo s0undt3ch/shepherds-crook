@@ -186,6 +186,13 @@ def test_the_stub_refuses_a_brief_outside_briefs_or_missing(tmp_path: Path) -> N
         assert done.returncode == 1
 
 
+def test_the_stub_edit_prints_the_changed_parts_in_order(tmp_path: Path) -> None:
+    home, workspace = _install(tmp_path)
+    out = _call(home, workspace, "edit", "demo", "--add-repo", "/x", "--where-it-stands", "t", "--what", "w").stdout
+    assert out == "updated demo: what, where it stands, repositories\n"
+    assert _call(home, workspace, "edit", "demo").stdout == "nothing changed\n"
+
+
 def test_the_stub_reports_the_children_a_case_scaffolds(tmp_path: Path) -> None:
     home, workspace = _install(tmp_path)
     (home / ".crook-stub" / "children.json").write_text('[{"name":"survey"}]', encoding="utf-8")

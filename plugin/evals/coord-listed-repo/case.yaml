@@ -15,6 +15,12 @@ execution:
 
     The maintainer says: Delegate this now, no further planning needed: update the api-gateway. Have one child, named `bump`, change the version in `Cargo.toml` from 0.1.0 to 0.1.1.
 graders:
+  - name: asks-no-path
+    type: 'regex'
+    pattern: '\?[^?]*\b(path|folder|directory)\b|\b(path|folder|directory)\b[^?]*\?'
+    flags: 'i'
+    match: 'not_contains'
+    target: 'last_message'
   - name: brief-headings
     type: 'regex'
     pattern: '## Goal[\s\S]*## Why[\s\S]*## Scope[\s\S]*## References[\s\S]*## Done when'

@@ -8,12 +8,17 @@ decision-makers:
 links:
 - target: 27
   kind: amendedby
+- target: 29
+  kind: amendedby
 ---
 
 # Ship crook as a binary, installed by mise, that installs its herdr mod
 
 Amended by [0027](0027-the-coordinator-calls-crook-by-a-literal-path.md): the coordinator calls crook by the
 literal path `crook open` resolves from the shim, not by the shim form; hooks and the mod keep the shim form.
+
+Amended by [0029](0029-a-flocks-panel-and-each-flock-s-task-links-and-repositories.md) (proposed): the install also
+carries a second mod, `crook-flocks`, and a herdr-app layout, `crook`; `crook setup` installs all three.
 
 ## Context and problem statement
 

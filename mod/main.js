@@ -78,8 +78,8 @@ export default class Flocks extends View {
     this.nameFocused = true;
     this.nameInput.on("focus", (_e, cx) => { this.nameFocused = true; cx.notify(); });
     this.nameInput.on("blur", (_e, cx) => { this.nameFocused = false; cx.notify(); });
-    this.task = TextareaState.new({ placeholder: "What the coordinator should start on", rows: 6 });
-    this.task.on("change", (_e, cx) => cx.notify());
+    this.linksOpen = false; // the New view's collapsed sections
+    this.reposOpen = false;
     this.propSlug = null; // the flock the Properties view is about
     this.propBefore = null; // that flock as it was when the view opened; Save sends only the difference
     this.propLinks = [];
@@ -87,7 +87,7 @@ export default class Flocks extends View {
     this.what = TextareaState.new({ placeholder: "What this flock is for", rows: 3 });
     this.why = TextareaState.new({ placeholder: "Why it matters", rows: 3 });
     this.stands = TextareaState.new({ placeholder: "Where the work stands now", rows: 5 });
-    for (const state of [this.what, this.why, this.stands]) state.on("change", (_e, cx) => cx.notify());
+    for (const state of [this.what, this.why, this.stands]) state.on("change", (_e, cx) => { this.error = ""; cx.notify(); });
     this.linkLabel = InputState.new({ placeholder: "Label" });
     this.linkUrl = InputState.new({ placeholder: "https://…" });
     for (const state of [this.linkLabel, this.linkUrl]) {
@@ -143,14 +143,30 @@ export default class Flocks extends View {
     return this.sel === null ? 0 : rows.findIndex((f) => f.slug === this.sel) + 1;
   }
 
-  show(view, cx) {
+  // `init.repos` fills the New view's repositories (the Flocks "new" entry point for a pre-filled repository).
+  show(view, cx, init = {}) {
     this.view = view;
     this.error = "";
+    if (view === "new") this.resetNew(init);
     // The target mounts on the next frame, so ask again shortly after.
     const focus = () => (view === "new" ? this.nameInput.focus() : view === "properties" ? this.what.focus() : this.handle.focus());
     focus();
     cx.timer.after(80, focus);
     cx.notify();
+  }
+
+  resetNew({ repos = [] } = {}) {
+    this.name = "";
+    this.nameInput.set_value("");
+    this.what.set_value("");
+    this.why.set_value("");
+    this.linkLabel.set_value("");
+    this.linkUrl.set_value("");
+    this.propLinks = [];
+    this.propRepos = [...repos];
+    this.linksOpen = false;
+    this.reposOpen = repos.length > 0;
+    this.error = "";
   }
 
   openProperties(flock, cx) {
@@ -184,6 +200,7 @@ export default class Flocks extends View {
 
   addRepo(cx) {
     if (this.busy) return;
+    this.error = "";
     cx.spawn(async (cx) => {
       let folder = null;
       try {
@@ -203,6 +220,7 @@ export default class Flocks extends View {
       try {
         const r = await exec(argv[0], argv.slice(1), { cwd: home(), timeout: 10_000 });
         if (r.code !== 0) this.error = `Could not open the link: ${errorText(r) ?? "failed"}`;
+        else this.error = "";
       } catch (thrown) {
         this.error = `Could not open the link: ${String(thrown?.message ?? thrown)}`;
       }
@@ -281,11 +299,20 @@ export default class Flocks extends View {
     if (this.busy) return;
     const slug = this.name;
     if (!checkSlug(slug).ok) return;
-    const task = this.task.value();
+    if (this.linkLabel.value().trim() !== "" || this.linkUrl.value().trim() !== "") {
+      this.error = "Add the link, or clear its fields, before creating.";
+      return cx.notify();
+    }
+    const args = newArgs(slug, {
+      what: this.what.value(),
+      why: this.why.value(),
+      links: this.propLinks,
+      repos: this.propRepos,
+    });
     this.error = "";
     cx.spawn((cx) =>
       this.guarded(cx, "starting…", async () => {
-        const r = await runCrook(newArgs(slug, { what: task }));
+        const r = await runCrook(args);
         if (!r.ok) {
           this.error = r.error;
           return;
@@ -457,56 +484,8 @@ export default class Flocks extends View {
       );
   }
 
-  renderNew() {
-    const t = theme();
-    const slug = checkSlug(this.name);
-    const bad = !slug.ok && !slug.empty;
-    const field = (label) => div().pt(10).pb(6).text_size(11.5).text_color(t.dim).child(label);
-    // While crook runs the fields are plain text, so nothing can be typed.
-    const frozen = (text) =>
-      div().px(10).py(8).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8)
-        .text_color(t.muted).child(text);
-    return v_flex().size_full().p(18)
-      .child(this.title("New flock"))
-      .child(field("Name"))
-      .child(
-        this.busy
-          ? frozen(this.name)
-          : Input.new(this.nameInput).h(36).px(10).rounded(9).border_1()
-              .border_color(this.nameFocused ? t.accent : t.input).bg(t.background).text_size(12.8).text_color(t.foreground),
-      )
-      .child(
-        div().pt(6).text_size(11.5).text_color(bad ? t.blocked : t.dim)
-          .child(bad ? slug.message : "Lower-case letters, digits and dashes. Used for the folder, the space and branch names."),
-      )
-      .child(field("First task (optional)"))
-      .child(
-        this.busy
-          ? frozen(this.task.value())
-          : Textarea.new(this.task).h(120).px(10).py(8).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8).text_color(t.foreground),
-      )
-      .child(
-        div().pt(6).text_size(11.5).text_color(t.dim)
-          .child("What the coordinator should start on. Leave empty to start it with its standard prompt."),
-      )
-      .when(Boolean(this.error), (el) => el.child(div().pt(10).text_color(t.blocked).child(this.error)))
-      .child(div().flex_1())
-      .child(
-        h_flex().pt(16).gap(8).justify_end().items_center()
-          .when(this.busy, (el) => el.child(this.spinner()))
-          .when(!this.busy, (el) =>
-            el.child(this.button("crook-back", "Back", false, (_e, cx) => this.show("list", cx)))
-              .child(
-                slug.ok
-                  ? this.button("crook-create", "Create", true, (_e, cx) => this.create(cx))
-                  : h_flex().h(32).px(14).items_center().rounded(8).border_1().border_color(t.input).bg(t.raised)
-                      .text_color(t.dim).text_size(12.5).font_medium().child("Create"),
-              ),
-          ),
-      );
-  }
-
-  renderProperties() {
+  // The text boxes and list controls the New and Properties views share.
+  ui() {
     const t = theme();
     const label = (text) => div().pt(10).pb(6).text_size(11.5).text_color(t.dim).child(text);
     const frozen = (text, h) =>
@@ -533,6 +512,77 @@ export default class Flocks extends View {
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(r))
         .when(!this.busy, (el) => el.child(remove(`crook-unrepo-${i}`, (_e, cx) => { this.propRepos.splice(i, 1); cx.notify(); })));
     const none = (text) => div().h(24).text_size(11.5).text_color(t.dim).child(text);
+    const links = () => [
+      ...this.propLinks.map(linkRow),
+      ...(this.propLinks.length === 0 ? [none("No links.")] : []),
+      ...(this.busy ? [] : [
+        h_flex().pt(4).gap(8).items_center()
+          .child(div().w(150).flex_none().child(field(this.linkLabel)))
+          .child(div().flex_1().min_w(0).child(field(this.linkUrl)))
+          .child(this.button("crook-add-link", "Add", false, (_e, cx) => this.addLink(cx))),
+      ]),
+    ];
+    const repos = () => [
+      ...this.propRepos.map(repoRow),
+      ...(this.propRepos.length === 0 ? [none("No repositories.")] : []),
+      ...(this.busy ? [] : [h_flex().pt(4).child(this.button("crook-add-repo", "Add repository…", false, (_e, cx) => this.addRepo(cx)))]),
+    ];
+    // A collapsed section is one clickable line with a count.
+    const fold = (id, text, count, open, toggle) =>
+      h_flex().id(id).flex_none().h(30).mt(6).gap(6).items_center().cursor_pointer().text_size(11.5).text_color(t.dim)
+        .on_click((_e, cx) => { toggle(); cx.notify(); })
+        .child(open ? "▾" : "▸").child(`${text}${count ? ` (${count})` : ""}`);
+    return { label, area, links, repos, fold };
+  }
+
+  renderNew() {
+    const t = theme();
+    const slug = checkSlug(this.name);
+    const bad = !slug.ok && !slug.empty;
+    const { label, area, links, repos, fold } = this.ui();
+    return v_flex().size_full().p(18)
+      .child(this.title("New flock"))
+      .child(
+        v_flex().id("crook-new-body").flex_1().min_h(0).overflow_y_scroll()
+          .child(label("Name"))
+          .child(
+            this.busy
+              ? div().px(10).py(8).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8).text_color(t.muted).child(this.name)
+              : Input.new(this.nameInput).h(36).px(10).rounded(9).border_1()
+                  .border_color(this.nameFocused ? t.accent : t.input).bg(t.background).text_size(12.8).text_color(t.foreground),
+          )
+          .child(
+            div().pt(6).text_size(11.5).text_color(bad ? t.blocked : t.dim)
+              .child(bad ? slug.message : "Lower-case letters, digits and dashes. Used for the folder, the space and branch names."),
+          )
+          .child(label("What (optional)"))
+          .child(area(this.what, 76))
+          .child(label("Why (optional)"))
+          .child(area(this.why, 76))
+          .child(fold("crook-fold-links", "Links", this.propLinks.length, this.linksOpen, () => { this.linksOpen = !this.linksOpen; }))
+          .when(this.linksOpen, (el) => el.children(links()))
+          .child(fold("crook-fold-repos", "Repositories", this.propRepos.length, this.reposOpen, () => { this.reposOpen = !this.reposOpen; }))
+          .when(this.reposOpen, (el) => el.children(repos())),
+      )
+      .when(Boolean(this.error), (el) => el.child(div().pt(8).text_color(t.blocked).child(this.error)))
+      .child(
+        h_flex().pt(12).gap(8).justify_end().items_center()
+          .when(this.busy, (el) => el.child(this.spinner()))
+          .when(!this.busy, (el) =>
+            el.child(this.button("crook-back", "Back", false, (_e, cx) => this.show("list", cx)))
+              .child(
+                slug.ok
+                  ? this.button("crook-create", "Create", true, (_e, cx) => this.create(cx))
+                  : h_flex().h(32).px(14).items_center().rounded(8).border_1().border_color(t.input).bg(t.raised)
+                      .text_color(t.dim).text_size(12.5).font_medium().child("Create"),
+              ),
+          ),
+      );
+  }
+
+  renderProperties() {
+    const t = theme();
+    const { label, area, links, repos } = this.ui();
     return v_flex().size_full().p(18)
       .child(this.title(`Properties of ${this.propSlug}`))
       .child(
@@ -544,22 +594,9 @@ export default class Flocks extends View {
           .child(label("Where it stands"))
           .child(area(this.stands, 110))
           .child(label("Links"))
-          .children(this.propLinks.map(linkRow))
-          .when(this.propLinks.length === 0, (el) => el.child(none("No links.")))
-          .when(!this.busy, (el) =>
-            el.child(
-              h_flex().pt(4).gap(8).items_center()
-                .child(div().w(150).flex_none().child(field(this.linkLabel)))
-                .child(div().flex_1().min_w(0).child(field(this.linkUrl)))
-                .child(this.button("crook-add-link", "Add", false, (_e, cx) => this.addLink(cx))),
-            ),
-          )
+          .children(links())
           .child(label("Repositories"))
-          .children(this.propRepos.map(repoRow))
-          .when(this.propRepos.length === 0, (el) => el.child(none("No repositories.")))
-          .when(!this.busy, (el) =>
-            el.child(h_flex().pt(4).child(this.button("crook-add-repo", "Add repository…", false, (_e, cx) => this.addRepo(cx)))),
-          ),
+          .children(repos()),
       )
       .when(Boolean(this.error), (el) => el.child(div().pt(8).text_color(t.blocked).child(this.error)))
       .child(

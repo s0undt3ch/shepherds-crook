@@ -39,7 +39,7 @@ test("the sh launcher passes awkward arguments through unchanged", () => {
   const task = `it's "quoted" $HOME \`id\` $(id)\nsecond line; rm -rf /\n-leading`;
   const args = lib.newArgs("login-bug", task);
   const out = execFileSync("sh", lib.crookArgv(args), { env: { CROOK_BIN: fake, PATH: process.env.PATH } });
-  assert.deepEqual(out.toString().split("\0").slice(0, -1), ["new", "login-bug", `--task=${task}`]);
+  assert.deepEqual(out.toString().split("\0").slice(0, -1), ["new", "login-bug", `--what=${task}`]);
 });
 
 test("the launcher exits 126 or 127 when no crook exists, and follows MISE_DATA_DIR then XDG_DATA_HOME", () => {
@@ -64,11 +64,11 @@ test("the launcher exits 126 or 127 when no crook exists, and follows MISE_DATA_
   }
 });
 
-test("newArgs adds --task only for a non-blank task, as one argument", () => {
+test("newArgs adds --what only for a non-blank task, as one argument", () => {
   assert.deepEqual(lib.newArgs("a", ""), ["new", "a"]);
   assert.deepEqual(lib.newArgs("a", "  \n "), ["new", "a"]);
   assert.deepEqual(lib.newArgs("a", undefined), ["new", "a"]);
-  assert.deepEqual(lib.newArgs("a", " do it \n"), ["new", "a", "--task=do it"]);
+  assert.deepEqual(lib.newArgs("a", " do it \n"), ["new", "a", "--what=do it"]);
   assert.deepEqual(lib.openArgs("a"), ["open", "a"]);
   assert.deepEqual(lib.closeArgs("a"), ["close", "a"]);
   assert.deepEqual(lib.statusArgs(), ["status", "--json"]);

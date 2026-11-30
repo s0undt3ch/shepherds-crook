@@ -10,14 +10,7 @@ use crate::hc::preflight;
 use crate::launch::{self, Session};
 use crate::{Ctx, Error, herdr_app, paths};
 
-/// `task` is the first task from `crook new --task`; it only matters on a first start (Q1).
-pub fn run(
-    ctx: &Ctx,
-    hc: &dyn Hc,
-    io: &mut Io,
-    slug: &str,
-    task: Option<&str>,
-) -> Result<(), Error> {
+pub fn run(ctx: &Ctx, hc: &dyn Hc, io: &mut Io, slug: &str) -> Result<(), Error> {
     let flock = find_flock(ctx, slug)?;
     let roster = roster::load(&flock.folder)?;
     if is_closed(&roster) {
@@ -71,7 +64,8 @@ pub fn run(
         cwd: &roster.coordinator.folder,
         session,
         model: setup.config.coordinator_model.as_deref(),
-        task,
+        what: roster.what.as_deref(),
+        why: roster.why.as_deref(),
         crook: &crook,
         plugin_target: plugin_target.as_deref(),
     });

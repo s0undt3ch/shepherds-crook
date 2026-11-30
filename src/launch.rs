@@ -46,8 +46,9 @@ pub struct Coordinator<'a> {
     pub session: Session<'a>,
     /// `coordinator_model` from the config; `None` runs on the maintainer's default (Q32).
     pub model: Option<&'a str>,
-    /// The first task from `crook new --task` (Q1). Used only on a first start.
-    pub task: Option<&'a str>,
+    /// The roster's What and Why, put in the first prompt only (ADR 0029).
+    pub what: Option<&'a str>,
+    pub why: Option<&'a str>,
     /// The literal path from [`paths::crook_call_path`] (ADR 0027).
     pub crook: &'a str,
     /// Where the plugin link points when `crook open` runs, so reads of the skill's own files are allowed by
@@ -185,7 +186,8 @@ pub fn coordinator(c: &Coordinator) -> RunSpec {
             c.common.flock_folder,
             c.common.notes_folder,
             c.crook,
-            c.task,
+            c.what,
+            c.why,
         )),
         Session::Resume(_) => None,
     };
@@ -237,7 +239,8 @@ pub fn coordinator_prompt(
     flock_folder: &Path,
     notes_folder: &Path,
     crook: &str,
-    task: Option<&str>,
+    what: Option<&str>,
+    why: Option<&str>,
 ) -> String {
     let mut prompt = format!(
         "You are the coordinator of the crook flock with the slug {slug}. Its folder is {} and its notes folder is {}. {} \
@@ -246,9 +249,13 @@ pub fn coordinator_prompt(
         notes_folder.display(),
         call_rule(crook)
     );
-    if let Some(task) = task {
-        prompt.push_str("\n\nThe maintainer's first task: ");
-        prompt.push_str(task);
+    if let Some(what) = what {
+        prompt.push_str("\n\nWhat: ");
+        prompt.push_str(what);
+        if let Some(why) = why {
+            prompt.push_str("\nWhy: ");
+            prompt.push_str(why);
+        }
     }
     prompt
 }

@@ -242,7 +242,7 @@ fn repo(sandbox: &Sandbox) -> PathBuf {
 #[test]
 fn new_creates_the_flock_and_launches_the_coordinator() {
     let s = Sandbox::new();
-    let out = s.crook(&["new", "demo", "--task", "ship it"], None);
+    let out = s.crook(&["new", "demo", "--what", "ship it"], None);
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert_eq!(text(&out.stdout), "opened flock demo (terminal t1)\n");
     assert_eq!(text(&out.stderr), "");

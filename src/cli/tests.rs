@@ -14,15 +14,50 @@ fn the_command_definition_is_consistent() {
 }
 
 #[test]
-fn new_takes_a_slug_and_an_optional_task() {
-    let Command::New { slug, task } = parse(&["new", "a-b", "--task", "t"]) else {
+fn new_takes_a_slug_and_an_optional_brief_links_and_repositories() {
+    let Command::New {
+        slug,
+        what,
+        why,
+        link,
+        repo,
+    } = parse(&[
+        "new",
+        "a-b",
+        "--what",
+        "w",
+        "--why",
+        "-y",
+        "--link",
+        "-x",
+        "https://a",
+        "--link",
+        "b",
+        "https://b",
+        "--repo",
+        "/r1",
+        "--repo",
+        "/r2",
+    ])
+    else {
         panic!("not new");
     };
-    assert_eq!((slug.as_str(), task.as_deref()), ("a-b", Some("t")));
-    let Command::New { task, .. } = parse(&["new", "a-b"]) else {
+    assert_eq!(slug, "a-b");
+    assert_eq!((what.as_deref(), why.as_deref()), (Some("w"), Some("-y")));
+    assert_eq!(link, ["-x", "https://a", "b", "https://b"]);
+    assert_eq!(repo.len(), 2);
+    let Command::New {
+        what, link, repo, ..
+    } = parse(&["new", "a-b"])
+    else {
         panic!("not new");
     };
-    assert_eq!(task, None);
+    assert!(what.is_none() && link.is_empty() && repo.is_empty());
+}
+
+#[test]
+fn a_new_link_with_one_value_is_a_usage_error() {
+    assert!(Cli::try_parse_from(["crook", "new", "demo", "--link", "only"]).is_err());
 }
 
 #[test]

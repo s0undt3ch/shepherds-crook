@@ -205,13 +205,7 @@ fn an_unknown_slug_is_refused() {
 fn a_closed_flock_is_then_refused_by_spawn_and_open_and_skipped_by_resume() {
     let w = world();
     close(&w, &mut Buffers::default()).expect("closes");
-    let open = crate::cmd::open::run(
-        &w.fx.ctx(),
-        &w.hc,
-        &mut Buffers::default().io(),
-        "demo",
-        None,
-    );
+    let open = crate::cmd::open::run(&w.fx.ctx(), &w.hc, &mut Buffers::default().io(), "demo");
     assert!(open.is_err());
     write_brief(&w.flock, "late");
     let brief = w.flock.briefs_dir().join("late.md").display().to_string();

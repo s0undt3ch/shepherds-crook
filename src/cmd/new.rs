@@ -1,30 +1,56 @@
-//! `crook new <slug> [--task <text>]`: create the flock, then open it (ADR 0004, 0012, 0020; Q1, Q2).
+//! `crook new <slug>`: create the flock with its brief, links and repositories, then open it (ADR 0004, 0012,
+//! 0020, 0029; Q1, Q2).
 
 use std::time::UNIX_EPOCH;
 
-use super::{Io, open};
-use crate::files::roster::{self, Roster};
+use std::path::PathBuf;
+
+use super::{Io, edit, open};
+use crate::files::roster::{self, BriefEdit, Link, Roster, validate_link};
 use crate::hc::Hc;
 use crate::run::Cmd;
 use crate::{Ctx, Error, config, flock, names};
 
-pub fn run(
-    ctx: &Ctx,
-    hc: &dyn Hc,
-    io: &mut Io,
-    slug: &str,
-    task: Option<&str>,
-) -> Result<(), Error> {
+#[derive(Default)]
+pub struct Args<'a> {
+    pub slug: &'a str,
+    pub what: Option<&'a str>,
+    pub why: Option<&'a str>,
+    pub links: Vec<Link>,
+    pub repos: Vec<PathBuf>,
+}
+
+pub fn run(ctx: &Ctx, hc: &dyn Hc, io: &mut Io, args: &Args) -> Result<(), Error> {
+    let slug = args.slug;
     names::validate_slug(slug)?;
     let config = config::load(ctx.env)?;
+    // Everything the maintainer typed is checked before the folder exists, so a typo leaves nothing behind.
+    for link in &args.links {
+        validate_link(link)?;
+    }
+    let repos = args
+        .repos
+        .iter()
+        .map(|path| edit::resolve_repo(ctx, path))
+        .collect::<Result<Vec<_>, _>>()?;
+    let adds = BriefEdit {
+        add_links: args.links.clone(),
+        add_repos: repos.clone(),
+        ..BriefEdit::default()
+    };
+    edit::refuse_duplicates(slug, &[], &[], &adds)?;
     let made = flock::create(ctx.env, &config, &today(ctx), slug)?;
-    let first = Roster::new(slug, &(ctx.new_id)(), &made.folder);
+    let mut first = Roster::new(slug, &(ctx.new_id)(), &made.folder);
+    first.what = args.what.map(str::to_string);
+    first.why = args.why.map(str::to_string);
+    first.links.clone_from(&args.links);
+    first.repos = repos;
     if let Err(e) = roster::create(&made.folder, &first) {
         // A folder without a roster would burn the slug.
         let _ = std::fs::remove_dir_all(&made.folder);
         return Err(e);
     }
-    open::run(ctx, hc, io, slug, task).inspect_err(|_| {
+    open::run(ctx, hc, io, slug).inspect_err(|_| {
         io.warn(format!(
             "flock {slug} was created in {}, but its coordinator did not start; once the problem is fixed, run `crook open {slug}`",
             made.folder.display()

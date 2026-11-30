@@ -65,10 +65,39 @@ pub fn dispatch(command: &Command, ctx: &Ctx) -> Result<(), Error> {
     dispatch_with(command, ctx, &hc, &mut io)
 }
 
+/// clap hands `--link <label> <url>` over as a flat list; `num_args = 2` makes it whole pairs.
+fn link_pairs(flat: &[String]) -> Vec<Link> {
+    flat.as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| Link {
+            label: pair[0].clone(),
+            url: pair[1].clone(),
+        })
+        .collect()
+}
+
 pub fn dispatch_with(command: &Command, ctx: &Ctx, hc: &dyn Hc, io: &mut Io) -> Result<(), Error> {
     match command {
-        Command::New { slug, task } => new::run(ctx, hc, io, slug, task.as_deref()),
-        Command::Open { slug } => open::run(ctx, hc, io, &flock::slug_for(ctx.env, slug)?, None),
+        Command::New {
+            slug,
+            what,
+            why,
+            link,
+            repo,
+        } => new::run(
+            ctx,
+            hc,
+            io,
+            &new::Args {
+                slug,
+                what: what.as_deref(),
+                why: why.as_deref(),
+                links: link_pairs(link),
+                repos: repo.clone(),
+            },
+        ),
+        Command::Open { slug } => open::run(ctx, hc, io, &flock::slug_for(ctx.env, slug)?),
         Command::Close { slug } => close::run(ctx, hc, io, &flock::slug_for(ctx.env, slug)?),
         Command::Edit {
             slug,
@@ -89,15 +118,7 @@ pub fn dispatch_with(command: &Command, ctx: &Ctx, hc: &dyn Hc, io: &mut Io) -> 
                 what: what.as_deref(),
                 why: why.as_deref(),
                 where_it_stands: where_it_stands.as_deref(),
-                add_links: add_link
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|pair| Link {
-                        label: pair[0].clone(),
-                        url: pair[1].clone(),
-                    })
-                    .collect(),
+                add_links: link_pairs(add_link),
                 remove_links: remove_link.clone(),
                 add_repos: add_repo.clone(),
                 remove_repos: remove_repo.clone(),

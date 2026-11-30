@@ -23,7 +23,8 @@ fn coord<'a>(
     common: Common<'a>,
     session: Session<'a>,
     model: Option<&'a str>,
-    task: Option<&'a str>,
+    what: Option<&'a str>,
+    why: Option<&'a str>,
 ) -> Coordinator<'a> {
     Coordinator {
         common,
@@ -31,7 +32,8 @@ fn coord<'a>(
         cwd: flock(),
         session,
         model,
-        task,
+        what,
+        why,
         crook: CROOK,
         plugin_target: None,
     }
@@ -69,6 +71,7 @@ fn golden_coordinator_first_start() {
         Session::New(SID),
         None,
         Some("fix the login bug"),
+        Some("users are locked out"),
     ));
     assert_eq!(spec.name, "demo");
     assert_eq!(spec.cwd, flock());
@@ -105,8 +108,8 @@ fn golden_coordinator_first_start() {
          its notes folder is /data/crook/flocks/2026-11-27-demo. Run every crook command as \
          \"/home/u/.local/share/mise/shims/crook\" <subcommand> ..., with that exact quoted path, as its own \
          Bash command: nothing before it and no pipe, `&&` or `;` after it. Only that form runs without asking \
-         the maintainer. Load the crook-coordinator skill and follow it.\n\nThe maintainer's first task: fix \
-         the login bug"
+         the maintainer. Load the crook-coordinator skill and follow it.\n\nWhat: fix \
+         the login bug\nWhy: users are locked out"
             .to_string(),
     );
     assert_eq!(spec.argv, expected);
@@ -120,6 +123,7 @@ fn golden_coordinator_resume_has_no_prompt_and_the_notes_folder() {
         Session::Resume(SID),
         Some("opus"),
         Some("ignored on a resume"),
+        Some("ignored too"),
     );
     let spec = coordinator(&c);
     let mut expected = strs(&[
@@ -147,12 +151,31 @@ fn golden_coordinator_resume_has_no_prompt_and_the_notes_folder() {
 }
 
 #[test]
-fn the_first_prompt_without_a_task_is_only_the_fixed_text() {
-    let spec = coordinator(&coord(common(None, flock()), Session::New(SID), None, None));
+fn the_first_prompt_without_a_brief_is_only_the_fixed_text() {
+    let spec = coordinator(&coord(
+        common(None, flock()),
+        Session::New(SID),
+        None,
+        None,
+        None,
+    ));
     let prompt = spec.argv.last().expect("prompt");
     assert!(prompt.starts_with("You are the coordinator of the crook flock with the slug demo."));
     assert!(prompt.ends_with("follow it."));
-    assert!(!prompt.contains("first task"));
+    assert!(!prompt.contains("What:") && !prompt.contains("Why:"));
+}
+
+#[test]
+fn the_first_prompt_without_a_why_has_only_the_what_line() {
+    let spec = coordinator(&coord(
+        common(None, flock()),
+        Session::New(SID),
+        None,
+        Some("fix it"),
+        None,
+    ));
+    let prompt = spec.argv.last().expect("prompt");
+    assert!(prompt.ends_with("follow it.\n\nWhat: fix it"), "{prompt}");
 }
 
 #[test]
@@ -215,11 +238,18 @@ fn position(argv: &[String], what: &str) -> usize {
 fn every_add_dir_comes_before_agent_and_the_session_flag_is_last_but_the_prompt() {
     let notes = Path::new("/notes/x");
     for spec in [
-        coordinator(&coord(common(None, notes), Session::New(SID), None, None)),
+        coordinator(&coord(
+            common(None, notes),
+            Session::New(SID),
+            None,
+            None,
+            None,
+        )),
         coordinator(&coord(
             common(None, notes),
             Session::Resume(SID),
             Some("opus"),
+            None,
             None,
         )),
         child(&kid(common(None, notes), Session::New(SID))),
@@ -251,12 +281,19 @@ fn plugin_dir_is_the_given_link_path_and_ends_in_current_plugin() {
 
 #[test]
 fn agent_and_model_rules() {
-    let c = coordinator(&coord(common(None, flock()), Session::New(SID), None, None));
+    let c = coordinator(&coord(
+        common(None, flock()),
+        Session::New(SID),
+        None,
+        None,
+        None,
+    ));
     assert!(!c.argv.contains(&"--model".to_string()));
     let c = coordinator(&coord(
         common(None, flock()),
         Session::New(SID),
         Some("opus"),
+        None,
         None,
     ));
     assert_eq!(c.argv[position(&c.argv, "--model") + 1], "opus");
@@ -271,7 +308,13 @@ fn agent_and_model_rules() {
 
 #[test]
 fn settings_appear_for_open_only() {
-    let c = coordinator(&coord(common(None, flock()), Session::New(SID), None, None));
+    let c = coordinator(&coord(
+        common(None, flock()),
+        Session::New(SID),
+        None,
+        None,
+        None,
+    ));
     assert!(c.argv.contains(&"--settings".to_string()));
     let k = child(&kid(common(None, flock()), Session::New(SID)));
     assert!(!k.argv.contains(&"--settings".to_string()));
@@ -281,7 +324,13 @@ fn settings_appear_for_open_only() {
 /// first prompt tells the model to call.
 #[test]
 fn the_allow_rule_is_the_literal_path_the_first_prompt_names() {
-    let c = coordinator(&coord(common(None, flock()), Session::New(SID), None, None));
+    let c = coordinator(&coord(
+        common(None, flock()),
+        Session::New(SID),
+        None,
+        None,
+        None,
+    ));
     let settings = &c.argv[position(&c.argv, "--settings") + 1];
     assert!(!settings.contains('$'), "{settings}");
     let json: serde_json::Value = serde_json::from_str(settings).expect("json");
@@ -306,6 +355,7 @@ fn the_coordinator_always_passes_its_path_as_crook_bin_even_over_another() {
             Session::Resume(SID),
             None,
             None,
+            None,
         ));
         assert_eq!(
             c.argv[..3],
@@ -328,7 +378,13 @@ fn env_crook_bin_only_when_given() {
 #[test]
 fn no_notify_and_no_outlive_parent() {
     for spec in [
-        coordinator(&coord(common(None, flock()), Session::New(SID), None, None)),
+        coordinator(&coord(
+            common(None, flock()),
+            Session::New(SID),
+            None,
+            None,
+            None,
+        )),
         child(&kid(common(None, flock()), Session::New(SID))),
     ] {
         for flag in ["--no-notify", "--outlive-parent"] {
@@ -352,6 +408,7 @@ fn the_writes_allowed_are_the_briefs_readme_and_notes() {
     let c = coordinator(&coord(
         common(None, notes),
         Session::Resume(SID),
+        None,
         None,
         None,
     ));
@@ -403,7 +460,13 @@ fn a_child_gets_no_edit_rules() {
 #[test]
 fn reads_of_the_plugin_are_allowed_by_link_and_by_target() {
     let target = Path::new("/data/crook/install/1.2.0/plugin");
-    let mut c = coord(common(None, flock()), Session::Resume(SID), None, None);
+    let mut c = coord(
+        common(None, flock()),
+        Session::Resume(SID),
+        None,
+        None,
+        None,
+    );
     c.plugin_target = Some(target);
     let settings: serde_json::Value = serde_json::from_str(&settings_json(&c)).expect("json");
     let reads: Vec<&str> = settings["permissions"]["allow"]

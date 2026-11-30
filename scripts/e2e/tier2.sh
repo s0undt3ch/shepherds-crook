@@ -230,7 +230,7 @@ fi
 # ---------------------------------------------------------------------------------------------------------------
 if want S2; then
   echo "S2 new and open (0004, 0015, 0018, 0020, 0021, 0024)"
-  if crook new s2 --task "e2e task" >/dev/null 2>&1; then ok "crook new s2 starts the flock"; else bad "crook new s2"; fi
+  if crook new s2 --what "e2e task" >/dev/null 2>&1; then ok "crook new s2 starts the flock"; else bad "crook new s2"; fi
   wait_for 20 live_claude s2 || bad "the coordinator never showed as claude in hc ls"
   refuse "a second new with the same slug is refused" crook new s2
   r="$(roster s2)"

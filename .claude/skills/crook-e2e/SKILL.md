@@ -64,7 +64,7 @@ inline.
 2. `bash scripts/e2e/install.sh $ENVF <version> target/release/crook` stages a release-shaped install under
    `$RUN/install/<version>/` and activates it behind the fake shim `$RUN/shims/crook`. `--no-activate` keeps the
    active version.
-3. `crook new <slug> --task "..."` starts a flock on the scratch core; then `trust.sh $ENVF <slug> 120`.
+3. `crook new <slug> --what "..."` starts a flock on the scratch core; then `trust.sh $ENVF <slug> 120`.
 4. `bash scripts/e2e/teardown.sh $ENVF [--keep]`.
 
 The scripts `tier2.sh` and `tier3.sh` do all of this themselves and end with teardown. `--keep` leaves the run for

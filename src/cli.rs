@@ -22,9 +22,18 @@ pub enum Command {
     /// Create a flock, then open it
     New {
         slug: String,
-        /// What the flock is for, passed to the coordinator
+        /// What the flock is for. Takes the next word as its value, even one starting with a dash
+        #[arg(long, allow_hyphen_values = true)]
+        what: Option<String>,
+        /// Why it matters. Takes the next word as its value, even one starting with a dash
+        #[arg(long, allow_hyphen_values = true)]
+        why: Option<String>,
+        /// Add a link; repeatable. Takes the label, then the URL
+        #[arg(long, num_args = 2, value_names = ["LABEL", "URL"], allow_hyphen_values = true)]
+        link: Vec<String>,
+        /// Add a repository (any folder in it); repeatable
         #[arg(long)]
-        task: Option<String>,
+        repo: Vec<PathBuf>,
     },
     /// Start a flock's coordinator terminal
     Open { slug: String },

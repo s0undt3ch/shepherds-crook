@@ -93,7 +93,7 @@ pub fn run(
     }
 
     let before = roster::load(&flock.folder)?;
-    refuse_duplicates(slug, &before, &edit)?;
+    refuse_duplicates(slug, &before.links, &before.repos, &edit)?;
     let changed = if roster::edit_brief(&flock.folder, &edit)? {
         changed_parts(&before, &roster::load(&flock.folder)?)
     } else {
@@ -172,9 +172,13 @@ fn text_edit(value: Option<&str>, stdin: &mut dyn Read) -> Result<Option<Option<
 }
 
 /// A removal and an addition of the same entry in one edit is a replacement, so only what stays counts.
-fn refuse_duplicates(slug: &str, before: &Roster, edit: &BriefEdit) -> Result<(), Error> {
-    let mut urls: Vec<&str> = before
-        .links
+pub fn refuse_duplicates(
+    slug: &str,
+    links: &[Link],
+    repos: &[PathBuf],
+    edit: &BriefEdit,
+) -> Result<(), Error> {
+    let mut urls: Vec<&str> = links
         .iter()
         .map(|l| l.url.as_str())
         .filter(|u| !edit.remove_links.iter().any(|r| r == u))
@@ -188,8 +192,7 @@ fn refuse_duplicates(slug: &str, before: &Roster, edit: &BriefEdit) -> Result<()
         }
         urls.push(&link.url);
     }
-    let mut repos: Vec<&Path> = before
-        .repos
+    let mut repos: Vec<&Path> = repos
         .iter()
         .map(PathBuf::as_path)
         .filter(|p| !edit.remove_repos.iter().any(|r| r == p))

@@ -21,10 +21,10 @@ export const statusArgs = () => ["status", "--json"];
 export const openArgs = (slug) => ["open", slug];
 export const closeArgs = (slug) => ["close", slug];
 
-// `--task=<text>`, not `--task <text>`, so a task starting with a dash is still a value to clap.
+// `--what=<text>`, not `--what <text>`, so a task starting with a dash is still a value to clap.
 export function newArgs(slug, task) {
   const text = (task ?? "").trim();
-  return text ? ["new", slug, `--task=${text}`] : ["new", slug];
+  return text ? ["new", slug, `--what=${text}`] : ["new", slug];
 }
 
 // The slug rule from build-log D27 and D36: lower-case words joined by single dashes, at most 16 characters,

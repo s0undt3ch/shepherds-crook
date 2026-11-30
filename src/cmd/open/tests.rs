@@ -1,4 +1,5 @@
 use super::*;
+use crate::files::roster;
 use crate::hc::fake::{Call, FakeHc};
 use crate::hc::{Hc, Parent, RunSpec};
 use crate::testutil::{Buffers, COORD_SID, Fixture, load_roster, make_flock};
@@ -13,8 +14,8 @@ fn runs(hc: &FakeHc) -> Vec<RunSpec> {
         .collect()
 }
 
-fn open(fx: &Fixture, hc: &FakeHc, bufs: &mut Buffers, task: Option<&str>) -> Result<(), Error> {
-    run(&fx.ctx(), hc, &mut bufs.io(), "demo", task)
+fn open(fx: &Fixture, hc: &FakeHc, bufs: &mut Buffers) -> Result<(), Error> {
+    run(&fx.ctx(), hc, &mut bufs.io(), "demo")
 }
 
 #[test]
@@ -23,7 +24,7 @@ fn the_first_open_uses_session_id_sets_started_and_renames() {
     let flock = make_flock(&fx, "demo");
     let hc = FakeHc::new();
     let mut bufs = Buffers::default();
-    open(&fx, &hc, &mut bufs, None).expect("opens");
+    open(&fx, &hc, &mut bufs).expect("opens");
 
     let spec = &runs(&hc)[0];
     let at = spec
@@ -47,7 +48,7 @@ fn preflight_comes_first() {
     let fx = Fixture::new();
     make_flock(&fx, "demo");
     let hc = FakeHc::new();
-    open(&fx, &hc, &mut Buffers::default(), None).expect("opens");
+    open(&fx, &hc, &mut Buffers::default()).expect("opens");
     let calls = hc.calls();
     assert_eq!(calls[0], Call::Version);
     assert!(matches!(calls[1], Call::ServerStart(_)));
@@ -59,9 +60,9 @@ fn a_later_open_resumes_with_no_prompt() {
     let fx = Fixture::new();
     make_flock(&fx, "demo");
     let hc = FakeHc::new();
-    open(&fx, &hc, &mut Buffers::default(), None).expect("opens");
+    open(&fx, &hc, &mut Buffers::default()).expect("opens");
     hc.kill("demo").expect("kill");
-    open(&fx, &hc, &mut Buffers::default(), Some("ignored")).expect("opens again");
+    open(&fx, &hc, &mut Buffers::default()).expect("opens again");
 
     let second = &runs(&hc)[1];
     let at = second
@@ -80,12 +81,12 @@ fn a_failed_launch_leaves_started_false() {
     let flock = make_flock(&fx, "demo");
     let hc = FakeHc::new();
     hc.fail("run", 1);
-    let err = open(&fx, &hc, &mut Buffers::default(), None).expect_err("fails");
+    let err = open(&fx, &hc, &mut Buffers::default()).expect_err("fails");
     assert!(matches!(err, Error::Hc { .. }));
     assert!(!load_roster(&flock).coordinator.started);
     assert!(fx.runner.herdr_calls().is_empty());
     // The retry is a first start again.
-    open(&fx, &hc, &mut Buffers::default(), None).expect("opens");
+    open(&fx, &hc, &mut Buffers::default()).expect("opens");
     assert!(runs(&hc)[1].argv.contains(&"--session-id".to_string()));
 }
 
@@ -94,7 +95,7 @@ fn the_launch_carries_crook_bin_settings_labels_and_no_parent() {
     let fx = Fixture::new();
     make_flock(&fx, "demo");
     let hc = FakeHc::new();
-    open(&fx, &hc, &mut Buffers::default(), None).expect("opens");
+    open(&fx, &hc, &mut Buffers::default()).expect("opens");
     let spec = &runs(&hc)[0];
     assert_eq!(spec.name, "demo");
     assert_eq!(spec.parent, Parent::None);
@@ -123,7 +124,7 @@ fn crook_bin_from_the_environment_wins() {
     fx.set_env("CROOK_BIN", "/opt/crook");
     make_flock(&fx, "demo");
     let hc = FakeHc::new();
-    open(&fx, &hc, &mut Buffers::default(), None).expect("opens");
+    open(&fx, &hc, &mut Buffers::default()).expect("opens");
     assert_eq!(runs(&hc)[0].argv[1], "CROOK_BIN=/opt/crook");
 }
 
@@ -132,9 +133,9 @@ fn a_live_coordinator_starts_nothing_and_only_renames() {
     let fx = Fixture::new();
     make_flock(&fx, "demo");
     let hc = FakeHc::new();
-    open(&fx, &hc, &mut Buffers::default(), None).expect("opens");
+    open(&fx, &hc, &mut Buffers::default()).expect("opens");
     let mut bufs = Buffers::default();
-    open(&fx, &hc, &mut bufs, None).expect("second open");
+    open(&fx, &hc, &mut bufs).expect("second open");
     assert_eq!(runs(&hc).len(), 1);
     assert!(bufs.out.text().contains("already open (terminal t1)"));
     assert_eq!(fx.runner.herdr_calls().len(), 4, "renamed again");
@@ -146,7 +147,7 @@ fn a_closed_flock_is_refused() {
     let flock = make_flock(&fx, "demo");
     crate::files::roster::mark_all_done(&flock.folder).expect("close");
     let hc = FakeHc::new();
-    let err = open(&fx, &hc, &mut Buffers::default(), None).expect_err("refused");
+    let err = open(&fx, &hc, &mut Buffers::default()).expect_err("refused");
     assert!(err.to_string().contains("closed"), "{err}");
     assert!(runs(&hc).is_empty());
 }
@@ -157,7 +158,7 @@ fn an_unknown_slug_is_refused_with_the_slugs_that_exist() {
     make_flock(&fx, "alpha");
     make_flock(&fx, "beta");
     let hc = FakeHc::new();
-    let err = open(&fx, &hc, &mut Buffers::default(), None).expect_err("refused");
+    let err = open(&fx, &hc, &mut Buffers::default()).expect_err("refused");
     let msg = err.to_string();
     assert!(
         msg.contains("demo") && msg.contains("alpha") && msg.contains("beta"),
@@ -167,13 +168,25 @@ fn an_unknown_slug_is_refused_with_the_slugs_that_exist() {
 }
 
 #[test]
-fn the_first_task_reaches_the_prompt() {
+fn the_rosters_what_and_why_reach_the_first_prompt() {
     let fx = Fixture::new();
-    make_flock(&fx, "demo");
+    let flock = make_flock(&fx, "demo");
+    roster::edit_brief(
+        &flock.folder,
+        &roster::BriefEdit {
+            what: Some(Some("fix the bug".to_string())),
+            why: Some(Some("users wait".to_string())),
+            ..roster::BriefEdit::default()
+        },
+    )
+    .expect("edits");
     let hc = FakeHc::new();
-    open(&fx, &hc, &mut Buffers::default(), Some("fix the bug")).expect("opens");
+    open(&fx, &hc, &mut Buffers::default()).expect("opens");
     let prompt = runs(&hc)[0].argv.last().cloned().expect("prompt");
-    assert!(prompt.ends_with("fix the bug"), "{prompt}");
+    assert!(
+        prompt.ends_with("\n\nWhat: fix the bug\nWhy: users wait"),
+        "{prompt}"
+    );
 }
 
 #[test]
@@ -186,7 +199,7 @@ fn the_config_sets_the_coordinator_model_and_the_notes_folder() {
     ));
     let flock = make_flock(&fx, "demo");
     let hc = FakeHc::new();
-    open(&fx, &hc, &mut Buffers::default(), None).expect("opens");
+    open(&fx, &hc, &mut Buffers::default()).expect("opens");
     let argv = &runs(&hc)[0].argv;
     let at = argv.iter().position(|a| a == "--model").expect("model");
     assert_eq!(argv[at + 1], "haiku");
@@ -212,7 +225,7 @@ fn a_missing_herdr_app_is_a_warning_and_the_open_still_succeeds() {
     fx.runner.remove_herdr();
     let hc = FakeHc::new();
     let mut bufs = Buffers::default();
-    open(&fx, &hc, &mut bufs, None).expect("opens");
+    open(&fx, &hc, &mut bufs).expect("opens");
     assert!(
         bufs.err.text().starts_with("warning: "),
         "{}",
@@ -229,7 +242,7 @@ fn herdr_app_that_is_not_ready_yet_is_retried() {
     fx.runner.fail_herdr(1);
     let hc = FakeHc::new();
     let mut bufs = Buffers::default();
-    open(&fx, &hc, &mut bufs, None).expect("opens");
+    open(&fx, &hc, &mut bufs).expect("opens");
     assert_eq!(bufs.err.text(), "");
     assert_eq!(
         fx.runner.herdr_calls().len(),
@@ -245,7 +258,7 @@ fn a_timeout_with_the_coordinator_live_counts_as_opened() {
     let hc = FakeHc::new();
     hc.time_out_next_run(true);
     let mut bufs = Buffers::default();
-    open(&fx, &hc, &mut bufs, None).expect("it is running");
+    open(&fx, &hc, &mut bufs).expect("it is running");
     assert!(
         bufs.err.text().contains("coordinator is live"),
         "{}",
@@ -260,7 +273,7 @@ fn a_timeout_with_nothing_live_is_an_error_and_started_stays_false() {
     let flock = make_flock(&fx, "demo");
     let hc = FakeHc::new();
     hc.time_out_next_run(false);
-    let err = open(&fx, &hc, &mut Buffers::default(), None).expect_err("fails");
+    let err = open(&fx, &hc, &mut Buffers::default()).expect_err("fails");
     assert!(matches!(err, Error::Timeout { .. }));
     assert!(!load_roster(&flock).coordinator.started);
 }
@@ -273,7 +286,7 @@ fn finding_the_coordinator_live_marks_it_started() {
     crate::testutil::start_coordinator(&hc, &flock);
     assert!(!load_roster(&flock).coordinator.started);
     let mut bufs = Buffers::default();
-    open(&fx, &hc, &mut bufs, None).expect("fine");
+    open(&fx, &hc, &mut bufs).expect("fine");
     assert!(load_roster(&flock).coordinator.started);
     assert!(bufs.out.text().contains("renamed its space and tab"));
 }
@@ -286,7 +299,7 @@ fn a_rename_that_warned_is_not_claimed() {
     crate::testutil::start_coordinator(&hc, &flock);
     fx.runner.remove_herdr();
     let mut bufs = Buffers::default();
-    open(&fx, &hc, &mut bufs, None).expect("fine");
+    open(&fx, &hc, &mut bufs).expect("fine");
     assert!(!bufs.out.text().contains("renamed"), "{}", bufs.out.text());
     assert!(bufs.err.text().starts_with("warning: "));
 }
@@ -310,7 +323,7 @@ fn a_restored_shell_with_the_coordinators_name_is_replaced_not_treated_as_it() {
     let hc = FakeHc::new();
     let shell = start_shell(&hc, &flock, "demo", "bash");
     let mut bufs = Buffers::default();
-    open(&fx, &hc, &mut bufs, None).expect("opens");
+    open(&fx, &hc, &mut bufs).expect("opens");
     assert!(hc.calls().contains(&Call::Kill(shell.clone())));
     assert_eq!(runs(&hc).len(), 2, "the shell, then the real coordinator");
     assert!(
@@ -329,7 +342,7 @@ fn a_live_agent_under_the_name_is_left_alone_even_when_launched_through_env() {
     // `env CROOK_BIN=… claude` shows as `env` until the session reports itself.
     for program in ["claude", "env"] {
         let live = start_shell(&hc, &flock, "demo", program);
-        open(&fx, &hc, &mut Buffers::default(), None).expect("fine");
+        open(&fx, &hc, &mut Buffers::default()).expect("fine");
         assert!(!hc.calls().contains(&Call::Kill(live.clone())), "{program}");
         hc.kill(&live).expect("clean up");
     }

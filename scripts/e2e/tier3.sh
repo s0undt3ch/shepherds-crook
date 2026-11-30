@@ -183,7 +183,7 @@ no_auto_offer() { # no_auto_offer <terminal>
   fi
 }
 new_flock() { # new_flock <slug> <task>
-  crook new "$1" --task "$2" >"$RUN_TMP/new-$1.out" 2>&1 || return 1
+  crook new "$1" --what "$2" >"$RUN_TMP/new-$1.out" 2>&1 || return 1
   wait_for 30 is_live "$1" || return 1
   wait_for 90 state_is "$1" blocked || true
   trust_in "$1" || return 1

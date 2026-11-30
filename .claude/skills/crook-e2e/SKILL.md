@@ -11,7 +11,7 @@ scripts in `scripts/e2e/`, which call `hc` and `crook` on a scratch core of thei
 "running" while they sat at a trust dialog.
 
 macOS or Linux with `lsof`, `jq`, `git`, `shasum`, `hc` and `toolr`. The release plan's "E2E harness" section is
-the spec; the scenario numbers below (S1 to S13) are its.
+the spec; the scenario numbers below (S1 to S14) are its.
 
 ## Limits (non-negotiable)
 
@@ -41,7 +41,7 @@ the spec; the scenario numbers below (S1 to S13) are its.
 | Tier | Command | Uses | Covers |
 | --- | --- | --- | --- |
 | 1 | `cargo nextest run` (CI) | Stub `hc` and `claude` | Argument order, roster writes, hooks' exit codes |
-| 2 | `bash scripts/e2e/tier2.sh` | Real scratch core, stub `claude` | S1 to S3, S6, S8 to S10, S13 |
+| 2 | `bash scripts/e2e/tier2.sh` | Real scratch core, stub `claude` | S1 to S3, S6, S8 to S10, S13, S14 |
 | 3 | `bash scripts/e2e/tier3.sh` | Real scratch core, real `claude` on Haiku | S1, S4, S5, S6, S7, S9, S11, S12 |
 
 Tiers 2 and 3 are local only: hc cannot run on CI (Q34). Run tier 2 first; it is free. Tier 3 spends model tokens, so

@@ -6,7 +6,8 @@
 # script with bash, never type a raw `hc` or `crook` in a shell that sits inside a real hc core.
 #
 # Scenarios: S1 core start with the scrub, S2 new and open, S3 spawn, S6 core stop and resume, S8 worktree
-# rules, S9 model change on resume (argv), S10 stop and close, S13 mod install and upgrade. Each uses its own
+# rules, S9 model change on resume (argv), S10 stop and close, S13 mod install and upgrade, S14 a flock's brief,
+# links, repositories and crook edit. Each uses its own
 # flock, so --only picks any of them. The run is removed at the end, and on any exit, unless --keep is given.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -203,15 +204,16 @@ run_timeout() {
   wait "$watcher" 2>/dev/null
   return "$rc"
 }
-# What the committed schema asks of a document: its required keys and, as additionalProperties is false, no more.
+# What the committed schema asks of a document: its required keys and, as additionalProperties is false, no key
+# outside its properties. Version 2 also carries the optional brief, links and repos.
 shape_ok() {
   jq -e --slurpfile s "$REPO_ROOT/schema/roster.schema.json" '
-    def exact($req; $o): ($req - ($o | keys)) == [] and (($o | keys) - $req) == [];
+    def fits($sch; $o): ($sch.required - ($o | keys)) == [] and (($o | keys) - ($sch.properties | keys)) == [];
     $s[0] as $sch
-    | exact($sch.required; .)
-    and exact($sch.properties.coordinator.required; .coordinator)
-    and ([.children[] | exact($sch.properties.children.items.required; .)] | all)
-    and .version == 1' "$1"
+    | fits($sch; .)
+    and fits($sch.properties.coordinator; .coordinator)
+    and ([.children[] | fits($sch.properties.children.items; .)] | all)
+    and .version == 2' "$1"
 }
 REPO_ROOT="$(cd "$here/../.." && pwd)"
 
@@ -467,6 +469,59 @@ if want S13; then
       bad "step 6: herdr-app check failed: $(tail -3 "$RUN_TMP/check.out")"
     fi
   fi
+fi
+
+# ---------------------------------------------------------------------------------------------------------------
+if want S14; then
+  echo "S14 a flock's brief, links and repositories, and crook edit (0029)"
+  s14repo="$RUN_TMP/s14-repo"
+  s14repo2="$RUN_TMP/s14-repo2"
+  mkdir -p "$s14repo/sub" "$s14repo2"
+  g "$s14repo" init -q
+  g "$s14repo2" init -q
+  s14repo="$(cd "$s14repo" && pwd -P)"
+  s14repo2="$(cd "$s14repo2" && pwd -P)"
+  if crook new s14 --what "brief what" --why "brief why" --link Docs https://example.invalid/docs \
+    --repo "$s14repo" >/dev/null 2>&1; then ok "crook new s14 takes --what, --why, --link and --repo"; else bad "crook new s14"; fi
+  wait_for 20 live_claude s14 || bad "the s14 coordinator never showed as claude in hc ls"
+  s14_status() { crook status s14 --json | jq -e "$@"; }
+  # shellcheck disable=SC2016
+  expect "status --json shows what, why, the link and the repository" s14_status --arg r "$s14repo" \
+    '.flocks[0] | .what == "brief what" and .why == "brief why" and .links == [{label: "Docs", url: "https://example.invalid/docs"}] and .repos == [$r]'
+  expect "the roster says version 2" jq -e '.version == 2' "$(roster s14)"
+  input="$calls/$(coord_sid s14).input"
+  nudge="Flock details changed: s14"
+  nudges() { [ -f "$input" ] && grep -cxF "$nudge" "$input" || echo 0; }
+  # The stub reads its terminal into <session id>.input, so one outside edit must type the line once.
+  before="$(nudges)"
+  out="$(crook edit s14 --what "new what" 2>&1)"
+  case "$out" in "updated s14: "*) ok "edit --what prints: $out" ;; *) bad "edit --what printed: $out" ;; esac
+  nudged() { [ "$(nudges)" -gt "$before" ]; }
+  expect "the coordinator's terminal was typed the line" wait_for 10 nudged
+  sleep 2
+  expect "the line arrived exactly once for one outside edit" test "$(nudges)" = $((before + 1))
+  out="$(crook edit s14 --what "new what" 2>&1)"
+  expect "an edit that changes nothing says so" test "$out" = "nothing changed"
+  sleep 1
+  expect "and types nothing" test "$(nudges)" = $((before + 1))
+  expect "edit --why changes the why" crook edit s14 --why "new why"
+  expect "edit --where-it-stands sets it" crook edit s14 --where-it-stands "halfway there"
+  expect "edit --add-link adds a link" crook edit s14 --add-link Board https://example.invalid/board
+  expect "edit --add-repo adds a second repository" crook edit s14 --add-repo "$s14repo2"
+  refuse "a repository that is already there is refused" crook edit s14 --add-repo "$s14repo"
+  refuse "a folder that is not a git repository is refused" crook edit s14 --add-repo "$RUN_TMP"
+  refuse "a subfolder of a repository is refused" crook edit s14 --add-repo "$s14repo/sub"
+  refuse "no flag at all is refused" crook edit s14
+  expect "status --json shows the new text, two links and two repositories" s14_status \
+    '.flocks[0] | .what == "new what" and .why == "new why" and .where_it_stands == "halfway there" and (.links | length) == 2 and (.repos | length) == 2'
+  expect "edit --remove-link removes a link" crook edit s14 --remove-link https://example.invalid/board
+  expect "edit --remove-repo removes a repository" crook edit s14 --remove-repo "$s14repo2"
+  expect "edit --what \"\" clears the text" crook edit s14 --what ""
+  # shellcheck disable=SC2016
+  expect "status --json shows one link, one repository and no what" s14_status --arg r "$s14repo" \
+    '.flocks[0] | (.links | length) == 1 and .repos == [$r] and .what == null'
+  crook close s14 >/dev/null 2>&1
+  refuse "a closed flock refuses an edit" crook edit s14 --what "too late"
 fi
 
 # Every launched session: its SessionStart hook exited 0 with nothing on stderr, no prompt was swallowed by a

@@ -42,11 +42,11 @@ the spec; the scenario numbers below (S1 to S14) are its.
 | --- | --- | --- | --- |
 | 1 | `cargo nextest run` (CI) | Stub `hc` and `claude` | Argument order, roster writes, hooks' exit codes |
 | 2 | `bash scripts/e2e/tier2.sh` | Real scratch core, stub `claude` | S1 to S3, S6, S8 to S10, S13, S14 |
-| 3 | `bash scripts/e2e/tier3.sh` | Real scratch core, real `claude` on Haiku | S1, S4, S5, S6, S7, S9, S11, S12 |
+| 3 | `bash scripts/e2e/tier3.sh` | Real scratch core, real `claude` on Haiku | S1, S4, S5, S6, S7, S9, S11, S12, S15, S16 |
 
 Tiers 2 and 3 are local only: hc cannot run on CI (Q34). Run tier 2 first; it is free. Tier 3 spends model tokens, so
-run only the scenarios the change touches (`--only S4,S5`; the runner refuses a name outside S1 S4 S5 S6 S7 S9 S11 S12,
-in that spelling), and never loop a failing one.
+run only the scenarios the change touches (`--only S4,S5`; the runner refuses a name outside S1 S4 S5 S6 S7 S9 S11
+S12 S15 S16, in that spelling), and never loop a failing one.
 
 `cargo build --release` first: both use `target/release/crook`, never your installed one (`--binary <path>` picks
 another). The scenarios that tier 2 and tier 3 share (S1 and S9) are checked twice, on purpose: tier 2 for argv,
@@ -96,6 +96,8 @@ What it does, per scenario, each on its own flock:
 | S9 | Tells a child a word, `crook resume --model sonnet`, asks for it back | argv has `--model sonnet --resume <id>`; the roster says sonnet; the word is in the result file |
 | S11 | A child briefed to ask with AskUserQuestion | `hc get` shows it blocked; the coordinator has hc's note and names child and question; no `hc send` to the child |
 | S12 | A child whose result is `failed`; then the maintainer's "yes" | No AskUserQuestion and no resume before the yes; after it the roster says a new model |
+| S15 | A child's result reaches the coordinator (a hand-written result under `default`); then an outside `crook edit` | `status --json` shows a Where it stands set by the coordinator's `crook edit` with no approval; the nudge `Flock details changed: s15` is in its pane and transcript |
+| S16 | A flock created with `--repo <git repo api-gateway>`; the maintainer asks to fix a typo there | The child's roster entry has that `repo`; no AskUserQuestion, no `find` |
 
 Facts the runner depends on, each seen in a real run (see build-log D98 and following):
 

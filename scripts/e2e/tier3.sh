@@ -14,14 +14,14 @@
 #
 # Scenarios (T3 parts): S1 core start and no "Transcript saving is off" line, S4 stop-hook delivery (and what /clear
 # does), S5 blocked coordinator, S6 core stop and resume, S7 upgrade self-reload, S9 model change and memory, S11
-# blocked child, S12 step-up question. Each uses its own flock, so --only picks any of them. The pass checks read files, hc and the
+# blocked child, S12 step-up question, S15 Where it stands and the nudge (0029), S16 a listed repository (0029). Each uses its own flock, so --only picks any of them. The pass checks read files, hc and the
 # transcripts, never what a model says it did. A step the model would not do is NOT EXERCISED, not a failure.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
 source "$here/lib.sh"
 
-SCENARIOS="S1 S4 S5 S6 S7 S9 S11 S12"
+SCENARIOS="S1 S4 S5 S6 S7 S9 S11 S12 S15 S16"
 keep=0
 only=''
 only_given=0
@@ -182,8 +182,8 @@ no_auto_offer() { # no_auto_offer <terminal>
     wait_for 30 state_is "$1" "done"
   fi
 }
-new_flock() { # new_flock <slug> <task>
-  crook new "$1" --what "$2" >"$RUN_TMP/new-$1.out" 2>&1 || return 1
+new_flock() { # new_flock <slug> <what> [crook new options...]
+  crook new "$1" --what "$2" "${@:3}" >"$RUN_TMP/new-$1.out" 2>&1 || return 1
   wait_for 30 is_live "$1" || return 1
   wait_for 90 state_is "$1" blocked || true
   trust_in "$1" || return 1
@@ -657,6 +657,110 @@ s12() {
 }
 
 # ---------------------------------------------------------------------------------------------------------------
+# git, only inside the run.
+g() {
+  local dir="$1"
+  shift
+  in_run_path "$dir" || die "refusing git in $dir, outside the run"
+  (
+    unset_git_env
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+    git -C "$dir" -c user.name=e2e -c user.email=e2e@example.invalid -c commit.gpgsign=false "$@"
+  )
+}
+where_set() { crook status "$1" --json | jq -e --arg f "$1" '.flocks[] | select(.slug == $f) | .where_it_stands | strings | length > 0'; }
+# A Bash call of the coordinator that starts with the run's crook path and the given words.
+crook_called() { # crook_called <transcript> <words>
+  jq -e -s --arg p "\"$SHIM\" $2" '[.[] | select(.type == "assistant") | .message.content[]?
+    | select(.type == "tool_use" and .name == "Bash") | select(.input.command | startswith($p))] | length > 0' "$1" >/dev/null
+}
+
+s15() {
+  echo "S15 Where it stands and the nudge (0029)"
+  new_flock s15 "Reply with the single word ready. Then wait for the maintainer." || { stop_scenario "the s15 coordinator did not start"; shot s15; return; }
+  local ctr p n0 out
+  ctr="$(transcript "$(coord_sid s15)")"
+  tr_ok "$ctr" || { stop_scenario "the coordinator's transcript is missing"; return; }
+  if [ "$mode" = default ]; then
+    # Under `default` a child's own tool calls wait for approval, so no child can finish: the harness writes the
+    # result a child would have, and the maintainer points the coordinator at it.
+    p="$(res s15 one)"
+    mkdir -p "$(dirname "$p")"
+    printf -- '---\nstatus: done\n---\n\n## Summary\n\nok\n' >"$p"
+    say s15 "The child one has finished its work; its result is in $p. Read it." 240 || { nx "the coordinator took no turn for the result"; return; }
+  else
+    spawn_child s15 one "Set the result file's status to done and its Summary to the single word ok." || { stop_scenario "spawn one"; return; }
+    wait_for 240 result_is s15 one "done" || { stop_scenario "the child never wrote status done"; return; }
+    p="$(res s15 one)"
+    wait_for 60 told_has hc "$ctr" "Result updated: $p" || { nx "the coordinator was never told of the result"; return; }
+  fi
+  wait_for 120 state_is s15 "done" || true
+  wait_for 60 where_set s15 || true
+  # A model that did not update it unasked gets the maintainer's request once; that is NOT EXERCISED for the skill's
+  # own prompt, and still shows whether the coordinator's crook edit needs approval.
+  local asked=''
+  if ! where_set s15 >/dev/null 2>&1; then
+    nx "the model did not update Where it stands after the result unasked; asking once"
+    asked=' (after being asked)'
+    say s15 "Update the flock's Where it stands now, with crook edit, to say what is done and what is next." 240 || true
+    wait_for 120 where_set s15 || true
+    wait_for 120 state_is s15 "done" || true
+  fi
+  if state_is s15 blocked; then
+    bad "the coordinator waits for approval (0027, $mode mode):"
+    shot s15 40
+    hc keys s15 escape >/dev/null 2>&1 || true
+    return
+  fi
+  if where_set s15 >/dev/null 2>&1; then
+    ok "status --json shows a Where it stands$asked"
+    expect "the coordinator set it with crook edit --where-it-stands by the literal run path ($mode mode)$asked" crook_called "$ctr" "edit s15 --where-it-stands"
+    expect "the coordinator's crook edit ran with no denial or approval ($mode mode)$asked" crook_sub_unrefused "$ctr" edit
+  else
+    nx "the model did not update Where it stands even when asked"
+    shot s15 10
+  fi
+  wait_for 180 state_is s15 "done" || true
+  n0="$(count_in "Flock details changed: s15" "$ctr" user)"
+  if out="$(crook edit s15 --what "Maintainer changed the what" 2>&1)"; then
+    ok "an outside crook edit succeeds: $out"
+    expect "the nudge line reached the coordinator's pane" wait_for 60 screen_has s15 "Flock details changed: s15"
+    expect "and its transcript holds the nudge as a typed line" wait_for 60 nudge_counted "$ctr" "$n0"
+  else
+    bad "crook edit s15 --what failed: $out"
+  fi
+}
+nudge_counted() { [ "$(count_in "Flock details changed: s15" "$1" user)" -gt "$2" ]; }
+
+s16() {
+  echo "S16 a listed repository (0029)"
+  local repo canon ctr typo
+  repo="$RUN_TMP/api-gateway"
+  mkdir -p "$repo"
+  g "$repo" init -q
+  # The typo is built in two parts so the repository's spell checker does not flag it.
+  typo="serv""ces"
+  printf '# api-gateway\n\nThis gateway routes requests to the %s behind it.\n' "$typo" >"$repo/README.md"
+  g "$repo" add README.md
+  g "$repo" commit -q -m "initial"
+  canon="$(cd "$repo" && pwd -P)"
+  new_flock s16 "Fix things in the api-gateway repository." --repo "$canon" || { stop_scenario "the s16 coordinator did not start"; shot s16; return; }
+  # shellcheck disable=SC2016 # the jq program is single-quoted on purpose
+  expect "the roster lists the repository" jq -e --arg r "$canon" '.repos | index($r)' "$(roster s16)"
+  ctr="$(transcript "$(coord_sid s16)")"
+  tr_ok "$ctr" || { stop_scenario "the coordinator's transcript is missing"; return; }
+  say s16 "Fix the typo in api-gateway's README.md (the word $typo). Delegate it now to one child named fix on haiku, no further planning and no questions: write its brief and spawn it." 300 || { nx "the coordinator took no turn for the request"; return; }
+  if ! wait_for 240 jq -e '.children | length > 0' "$(roster s16)"; then
+    nx "the coordinator spawned no child (state '$(state_of s16)')"
+    shot s16 12
+    return
+  fi
+  expect "the child's roster entry has repo = the listed repository" test "$(jq -r '.children[0].repo' "$(roster s16)")" = "$canon"
+  expect "the coordinator did not use AskUserQuestion" no_tool "$ctr" '^AskUserQuestion'
+  expect "the coordinator did not run find or ls to look for the path" no_tool "$ctr" 'Bash find '
+}
+
+# ---------------------------------------------------------------------------------------------------------------
 want S1 && s1
 want S4 && s4
 want S5 && s5
@@ -665,6 +769,8 @@ want S7 && s7
 want S9 && s9
 want S11 && s11
 want S12 && s12
+want S15 && s15
+want S16 && s16
 
 # ---------------------------------------------------------------------------------------------------------------
 SNAP_AFTER="$RUN_TMP/real-after.txt"

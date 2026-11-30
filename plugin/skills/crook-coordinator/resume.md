@@ -18,7 +18,7 @@ your context: which children it resumed, and which results are undelivered.
      last step on disk before it continues.
 5. If one child failed to resume, run `crook resume <child>` for that child alone.
 6. If Where it stands no longer matches what you found, update it with
-   `crook edit <slug> --where-it-stands '<text>'`: the whole text on one line (`Done: …; Next: …; Blocked: …`), in
+   `crook edit <slug> --where-it-stands '<text>'`: the whole text on one line (`Done: x. Next: y. Blocked: none.`), in
    single quotes, with no newline or single quote inside, and keeping what the maintainer added.
 
 ## After `/clear` or compaction

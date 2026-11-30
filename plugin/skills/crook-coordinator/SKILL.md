@@ -129,9 +129,9 @@ crook edit <slug> --where-it-stands '<text>'
 ```
 
 - Pass the text as one argument in single quotes, on one line: a newline inside the quotes makes Claude Code ask
-  the maintainer to approve the call. Separate the parts as `Done: …; Next: …; Blocked: …`. Double quotes inside
-  the single quotes are fine. Avoid `$` and backticks in the text. Write no single quote: rephrase, or use the
-  curly ’. Never pass it through stdin or a heredoc.
+  the maintainer to approve the call. Separate the parts with periods, no semicolon, as
+  `Done: x. Next: y. Blocked: none.` Double quotes inside the single quotes are fine. Avoid `$` and backticks in
+  the text. Write no single quote: rephrase, or use the curly ’. Never pass it through stdin or a heredoc.
 - First read the current `where_it_stands` in `crook status <slug> --json`. The maintainer may have edited it, so
   keep what they added.
 - A child's terminal cannot run crook, so only you update it.

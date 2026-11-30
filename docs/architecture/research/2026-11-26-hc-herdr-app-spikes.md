@@ -667,5 +667,5 @@ prompt for a multi-line argument with double quotes inside.
 | C: `'Done: x.` newline `Next: y.` newline `Blocked: none.'`, the same text over three lines | Refused (`permission_denials` has the call); the stub log is empty |
 
 So a newline inside the quotes defeats the rule and double quotes do not. The coordinator's skill now says to
-write Where it stands on one line, as `Done: …; Next: …; Blocked: …`. Not checked: a heredoc or stdin (the skill
+write Where it stands on one line, as `Done: x. Next: y. Blocked: none.`. Not checked: a heredoc or stdin (the skill
 forbids them), a single quote inside, and other control characters.

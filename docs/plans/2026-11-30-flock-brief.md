@@ -357,9 +357,8 @@ The inputs most likely to bite, and the task whose tests pin each one:
 F0 first. Then F1, F2.1 to F2.4 and F3 in order. F2.5, F4 and F5.1 can run beside F3. F5.2 to F5.6 need F2.4 and
 F0. F6 last.
 
-## Open questions
+## Answered questions
 
-- **The window from the palette or a key.** A palette entry or key cannot pass `{ view: "window" }` to the mod
-  (herdr-app#164), and a mod command needs a copy already shown. The plan opens the window from Properties only,
-  and relies on `key` to bring it back after a restart. A palette entry or key needs either a 1×1 launcher mod
-  (a second mod, which 0029 avoids) or #164. The maintainer picks before F5.5, or accepts the button.
+- **The window from the palette or a key** (2026-11-30). The maintainer accepted the button: the window opens from
+  **Show flock window** in Properties and comes back after a restart through its `key`. No palette entry or key
+  opens it until herdr-app#164 lets `mod.open` pass props (D132).

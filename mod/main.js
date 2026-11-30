@@ -27,6 +27,7 @@ import {
 
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const SPACE_WAIT_MS = 10_000;
+const WINDOW_RETRY_MS = 10_000;
 
 // The only place the mod starts a program. Returns { ok, stdout, stderr, error }.
 async function runCrook(args) {
@@ -139,6 +140,11 @@ export default class Flocks extends View {
       if (id !== this.wRead) return;
       if (status.error) {
         this.wError = status.error;
+        cx.notify();
+        // Nothing else would wake the window: try again while reads fail. A newer read or a space change drops this.
+        await cx.sleep(WINDOW_RETRY_MS);
+        if (id === this.wRead) this.readWindow(cx);
+        return;
       } else {
         this.wError = "";
         this.wFlock = flockForSpace(this.wSpace, status.flocks);
@@ -165,6 +171,11 @@ export default class Flocks extends View {
         try {
           await watch;
         } catch {
+          // The folder may have gone: forget it, and read again later so a good read re-arms the watch.
+          if (loop !== this.wLoop) return;
+          this.wFolder = null;
+          await cx.sleep(WINDOW_RETRY_MS);
+          if (this.wFolder === null) this.readWindow(cx);
           return;
         }
         if (loop !== this.wLoop) return;
@@ -814,6 +825,9 @@ export default class Flocks extends View {
     const space = at?.space ?? null;
     if (space !== this.wSpace) {
       this.wSpace = space;
+      this.wLoaded = false;
+      this.wFlock = null;
+      this.wError = "";
       if (space !== null) this.readWindow(cx);
     }
     const hold = (el) => el.on_mouse_down("left", (_e, cx) => cx.stop_propagation());

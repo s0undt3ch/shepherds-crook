@@ -235,7 +235,8 @@ prove the task; write them first.
 - Files: `Cargo.toml`, `src/main.rs`, `src/lib.rs`, `src/cli.rs`, `src/error.rs`, `tests/cli.rs`.
 - ADR: 0019, 0020, 0022.
 - Tests: clap's `debug_assert` test on the command; `--version` output; each subcommand's arguments parse
-  (`new <slug> [--task <text>]` (Q1), `spawn <role> <child> <brief> [--repo <path>] [--model <model>]`,
+  (`new <slug> [--what <text>] [--why <text>]` (Q1; changed by 0029),
+  `spawn <role> <child> <brief> [--repo <path>] [--model <model>]`,
   `resume [<child>] [--model <model>]`, `doctor [--fix] [--json]` (Q23), `completion print <shell>`,
   `hook <event>`, `status [<slug>] [--json]` (Q5)); `--flock <slug>` on `spawn`, `stop`, `resume` and
   `status` (Q4).
@@ -493,7 +494,7 @@ prove the task; write them first.
 - What: a pure function from a launch spec (coordinator or child; new or resume) to the argv in
   [The launch command](#the-launch-command), with `CROOK_BIN` from 3.4. The prompts:
   - coordinator first start: a fixed text that names the flock, its folder and the notes folder and points at
-    the `crook-coordinator` skill, followed by the `--task` text when `new` got one (Q1);
+    the `crook-coordinator` skill, followed by the `What:` and `Why:` lines when `new` got them (Q1; changed by 0029);
   - child first start: "Read <absolute brief path>. Write your result to <absolute result path>." with the
     reporting rule from 0007 and 0024 (wording agreed with area 2) (Q14);
   - child resume: 0017's text, "check what is already done on disk, then finish without redoing completed
@@ -534,16 +535,17 @@ prove the task; write them first.
   live coordinator starts nothing; closed flock refused; unknown slug refused with the slugs that exist.
 - Done when: the mod can call `open` and get exit 0 with one line on stdout.
 
-#### 5.4 `crook new <slug> [--task <text>]`
+#### 5.4 `crook new <slug> [--what <text>] [--why <text>]`
 
 - What: validate the slug; refuse if any flock uses it, closed ones included (Q2); create the folder and the
   notes folder (2.4); write `roster.json` with a fresh coordinator session id, `folder` set to the flock
-  folder, `state: active`, `started: false`, no children; then run `open` (5.3), passing `--task` on (Q1).
+  folder, `state: active`, `started: false`, no children; then run `open` (5.3), which reads What and Why from the
+  roster (Q1; changed by 0029).
 - Files: `src/cmd/new.rs`.
 - ADR: 0004, 0012, 0017, 0020, 0024; Q1, Q2.
 - Tests: folder and roster created with today's date from the injected clock; an existing slug, closed
-  flocks included, refused before anything is written; an invalid slug refused; `open` is called; `--task` text
-  reaches the coordinator's first prompt, and without it only the fixed text does.
+  flocks included, refused before anything is written; an invalid slug refused; `open` is called; the What and Why
+  text reaches the coordinator's first prompt, and without them only the fixed text does.
 - Done when: `crook new demo` against the fake hc leaves the 0024 roster shape on disk and one coordinator
   launch recorded.
 
@@ -875,8 +877,8 @@ Area 2, the plugin:
 
 Area 3, the mod:
 
-- Calls `crook new <slug> [--task <text>]`, `open`, `close` and `status --json` through the shim, honouring `CROOK_BIN`
-  (0019).
+- Calls `crook new <slug> [--what <text>] [--why <text>]`, `open`, `close` and `status --json` through the shim,
+  honouring `CROOK_BIN` (0019).
 - Validates against `schema/status.schema.json` and `schema/roster.schema.json` in its tests (Q5), and reads
   exit code plus stderr for errors.
 - `mod/` sits at the repository root; `.crook-version` inside it is reserved for `setup`.

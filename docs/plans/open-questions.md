@@ -16,7 +16,7 @@ by the maintainer on 2026-11-27.
 
 | # | Question | Decision |
 | --- | --- | --- |
-| 1 | How does the first task reach `crook new`? | `crook new <slug> [--task <text>]`. Without it, the coordinator starts with a fixed prompt that points at its skill. |
+| 1 | How does the first task reach `crook new`? | `crook new <slug> [--task <text>]`. Without it, the coordinator starts with a fixed prompt that points at its skill. Changed by [0029](../architecture/decisions/0029-each-flock-s-brief-links-and-repositories.md): `crook new <slug> [--what <text>] [--why <text>] [--link <label> <url>]… [--repo <path>]…`; the first prompt carries `What:` and `Why:`. |
 | 2 | What identifies a flock? | Its slug, unique across all flocks, closed ones included. `new` refuses a slug already used. |
 | 3 | What are the hc terminal names? | The coordinator is `<slug>`; a child is `<slug>.<child>`. Check that hc accepts `.` in a name. |
 | 4 | How does a command or hook find its flock and child? | The `crook.flock` and `crook.child` labels, read with `hc get "$HC_TERMINAL_ID"`. `--flock <slug>` for use outside a crook terminal. |

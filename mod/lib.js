@@ -107,6 +107,18 @@ export function linkLabel(url) {
   }
 }
 
+// Why an Add is refused, with the inputs at fault; null when the link can be added.
+export function checkLink(label, url, links) {
+  const u = url.trim();
+  if (u === "") return { fields: ["url"], message: "Type the link's URL first." };
+  if (!/^https?:\/\//.test(u)) return { fields: ["url"], message: "A link's URL starts with http:// or https://." };
+  if (links.some((l) => l.url === u)) return { fields: ["url"], message: "That URL is already linked." };
+  return null;
+}
+
+// The link inputs holding text that was never added.
+export const halfLink = (label, url) => [label.trim() !== "" && "label", url.trim() !== "" && "url"].filter(Boolean);
+
 // What to run to open a link in the browser, or null for anything that is not an http(s) URL.
 export function openUrlArgv(platform, url) {
   if (typeof url !== "string" || !/^https?:\/\//.test(url)) return null;

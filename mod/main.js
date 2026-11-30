@@ -24,6 +24,8 @@ import {
   openUrlArgv,
   flockForSpace,
   linkLabel,
+  checkLink,
+  halfLink,
 } from "./lib.js";
 
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -73,10 +75,12 @@ export default class Flocks extends View {
     this.target = null; // the slug the close confirm is about
     this.refreshId = 0;
     this.name = "";
+    this.marks = { name: false, label: false, url: false }; // inputs the last refused action found at fault
     this.nameInput = InputState.new({ placeholder: "login-bug" });
     this.nameInput.on("change", (_e, cx) => {
       this.name = this.nameInput.value();
       this.error = "";
+      this.marks.name = false;
       cx.notify();
     });
     this.nameInput.on("submit", (_e, cx) => this.create(cx));
@@ -95,8 +99,8 @@ export default class Flocks extends View {
     for (const state of [this.what, this.why, this.stands]) state.on("change", (_e, cx) => { this.error = ""; cx.notify(); });
     this.linkLabel = InputState.new({ placeholder: "Label" });
     this.linkUrl = InputState.new({ placeholder: "https://…" });
-    for (const state of [this.linkLabel, this.linkUrl]) {
-      state.on("change", (_e, cx) => { this.error = ""; cx.notify(); });
+    for (const [key, state] of [["label", this.linkLabel], ["url", this.linkUrl]]) {
+      state.on("change", (_e, cx) => { this.error = ""; this.marks[key] = false; cx.notify(); });
       state.on("submit", (_e, cx) => this.addLink(cx));
     }
     this.spaceFolder = null; // the folder of the space the dialog opened over, offered to New and Add
@@ -260,6 +264,7 @@ export default class Flocks extends View {
     this.view = view;
     this.routed = true; // once the person navigates, a late status answer must not move them
     this.error = "";
+    this.marks = { name: false, label: false, url: false };
     if (view === "new") this.resetNew(init);
     // The target mounts on the next frame, so ask again shortly after.
     const focus = () => (view === "new" ? this.nameInput.focus() : view === "properties" ? this.what.focus() : this.handle.focus());
@@ -297,15 +302,18 @@ export default class Flocks extends View {
   }
 
   addLink(cx) {
-    const url = this.linkUrl.value().trim();
-    if (url === "") this.error = "Type the link's URL first.";
-    else if (!/^https?:\/\//.test(url)) this.error = "A link's URL starts with http:// or https://.";
-    else if (this.propLinks.some((l) => l.url === url)) this.error = "That URL is already linked.";
-    else {
+    const refused = checkLink(this.linkLabel.value(), this.linkUrl.value(), this.propLinks);
+    if (refused) {
+      this.error = refused.message;
+      this.marks = { name: false, label: false, url: false };
+      for (const f of refused.fields) this.marks[f] = true;
+    } else {
+      const url = this.linkUrl.value().trim();
       this.propLinks.push({ label: this.linkLabel.value().trim() || linkLabel(url), url });
       this.linkLabel.set_value("");
       this.linkUrl.set_value("");
       this.error = "";
+      this.marks = { name: false, label: false, url: false };
     }
     cx.notify();
   }
@@ -347,8 +355,10 @@ export default class Flocks extends View {
 
   saveProperties(cx) {
     if (this.busy || !this.propSlug) return;
-    if (this.linkLabel.value().trim() !== "" || this.linkUrl.value().trim() !== "") {
+    const half = halfLink(this.linkLabel.value(), this.linkUrl.value());
+    if (half.length > 0) {
       this.error = "Add the link, or clear its fields, before saving.";
+      this.marks = { name: false, label: half.includes("label"), url: half.includes("url") };
       return cx.notify();
     }
     const slug = this.propSlug;
@@ -437,9 +447,12 @@ export default class Flocks extends View {
   create(cx) {
     if (this.busy) return;
     const slug = this.name;
-    if (!checkSlug(slug).ok) return;
-    if (this.linkLabel.value().trim() !== "" || this.linkUrl.value().trim() !== "") {
-      this.error = "Add the link, or clear its fields, before creating.";
+    const check = checkSlug(slug);
+    const half = halfLink(this.linkLabel.value(), this.linkUrl.value());
+    if (!check.ok || half.length > 0) {
+      this.marks = { name: !check.ok, label: half.includes("label"), url: half.includes("url") };
+      if (half.length > 0) this.error = "Add the link, or clear its fields, before creating.";
+      else this.error = check.empty ? "Type a name for the flock." : check.message;
       return cx.notify();
     }
     const args = newArgs(slug, {
@@ -649,8 +662,8 @@ export default class Flocks extends View {
       this.busy
         ? frozen(state.value(), h)
         : Textarea.new(state).h(h).px(10).py(8).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8).text_color(t.foreground);
-    const field = (state) =>
-      Input.new(state).h(32).px(10).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8).text_color(t.foreground);
+    const field = (state, marked) =>
+      Input.new(state).h(32).px(10).rounded(9).border_1().border_color(marked ? t.blocked : t.input).bg(t.background).text_size(12.8).text_color(t.foreground);
     const remove = (id, action) =>
       div().id(id).flex_none().px(6).text_size(12).text_color(t.dim).cursor_pointer()
         .hover((s) => s.text_color(t.blocked)).on_click(action).child("Remove");
@@ -671,8 +684,8 @@ export default class Flocks extends View {
       ...(this.propLinks.length === 0 ? [none("No links.")] : []),
       ...(this.busy ? [] : [
         h_flex().pt(4).gap(8).items_center()
-          .child(div().w(150).flex_none().child(field(this.linkLabel)))
-          .child(div().flex_1().min_w(0).child(field(this.linkUrl)))
+          .child(div().w(150).flex_none().child(field(this.linkLabel, this.marks.label)))
+          .child(div().flex_1().min_w(0).child(field(this.linkUrl, this.marks.url)))
           .child(this.button("crook-add-link", "Add", false, (_e, cx) => this.addLink(cx))),
       ]),
     ];
@@ -703,7 +716,7 @@ export default class Flocks extends View {
             this.busy
               ? div().px(10).py(8).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8).text_color(t.muted).child(this.name)
               : Input.new(this.nameInput).h(36).px(10).rounded(9).border_1()
-                  .border_color(this.nameFocused ? t.accent : t.input).bg(t.background).text_size(12.8).text_color(t.foreground),
+                  .border_color(this.marks.name ? t.blocked : this.nameFocused ? t.accent : t.input).bg(t.background).text_size(12.8).text_color(t.foreground),
           )
           .child(
             div().pt(6).text_size(11.5).text_color(bad ? t.blocked : t.dim)

@@ -432,3 +432,19 @@ test("linkLabel copes with a URL that is not http(s)", () => {
   assert.equal(lib.linkLabel("ftp://files.example.com/pub/readme.txt"), "readme.txt");
   assert.equal(lib.linkLabel("not a url"), "not a url");
 });
+
+test("checkLink names the input at fault for a refused Add", () => {
+  const links = [{ label: "a", url: "https://a.example" }];
+  assert.deepEqual(lib.checkLink("", "", links), { fields: ["url"], message: "Type the link's URL first." });
+  assert.deepEqual(lib.checkLink("x", "ftp://a", links).fields, ["url"]);
+  assert.match(lib.checkLink("x", "ftp://a", links).message, /http:\/\//);
+  assert.deepEqual(lib.checkLink("", "https://a.example", links), { fields: ["url"], message: "That URL is already linked." });
+  assert.equal(lib.checkLink("", "https://b.example", links), null);
+});
+
+test("halfLink marks whichever link inputs hold text", () => {
+  assert.deepEqual(lib.halfLink("", ""), []);
+  assert.deepEqual(lib.halfLink("x", ""), ["label"]);
+  assert.deepEqual(lib.halfLink("", " u "), ["url"]);
+  assert.deepEqual(lib.halfLink("x", "u"), ["label", "url"]);
+});

@@ -3,10 +3,12 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use super::{Identity, Io, child_terminal_error, find_flock, identify, is_closed};
+use super::{
+    Identity, Io, child_terminal_error, find_flock, identify, is_closed, live_coordinator,
+};
 use crate::files::roster::{self, BriefEdit, Link, Roster, validate_link};
 use crate::git;
-use crate::hc::Hc;
+use crate::hc::{Hc, SendOutcome};
 use crate::{Ctx, Error};
 
 #[derive(Default)]
@@ -107,6 +109,42 @@ pub fn run(
         changed,
         caller,
     })
+}
+
+/// Tells the flock's live coordinator its flock changed, unless it made the change itself. A failure only
+/// warns: the edit is already on disk, and the next session start makes up a missed line.
+pub fn nudge(hc: &dyn Hc, io: &mut Io, edited: &Edited) {
+    if edited.changed.is_empty()
+        || edited
+            .caller
+            .as_ref()
+            .is_some_and(|c| is_coordinator(c, &edited.slug))
+    {
+        return;
+    }
+    // No preflight: it would start a stopped core just to type a line, and a core that is down is a warning.
+    let sent = live_coordinator(hc, &edited.slug).and_then(|found| match found {
+        Some(t) => hc.send(
+            &t.address,
+            &format!("Flock details changed: {}", edited.slug),
+        ),
+        None => Ok(SendOutcome::Sent),
+    });
+    match sent {
+        Ok(SendOutcome::Failed(why)) => io.warn(format!(
+            "{} was edited, but its coordinator was not told: {why}",
+            edited.slug
+        )),
+        Err(e) => io.warn(format!(
+            "{} was edited, but its coordinator was not told: {e}",
+            edited.slug
+        )),
+        Ok(_) => {}
+    }
+}
+
+fn is_coordinator(caller: &Identity, slug: &str) -> bool {
+    caller.flock.as_deref() == Some(slug) && caller.child.is_none()
 }
 
 /// `None` leaves the field alone; empty text clears it.

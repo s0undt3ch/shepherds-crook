@@ -1,6 +1,7 @@
 use super::*;
 use crate::flock::Flock;
-use crate::hc::fake::FakeHc;
+use crate::hc::SendOutcome;
+use crate::hc::fake::{Call, FakeHc};
 use crate::testutil::{Buffers, Fixture, init_repo, load_roster, make_flock, start_coordinator};
 
 struct World {
@@ -367,4 +368,132 @@ fn a_stale_terminal_id_counts_as_an_outside_caller() {
     let edited = got.expect("edits");
     assert!(edited.caller.is_none());
     assert_eq!(load_roster(&w.flock).what.as_deref(), Some("x"));
+}
+
+fn sends(hc: &FakeHc) -> Vec<(String, String)> {
+    hc.calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            Call::Send { to, text } => Some((to, text)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn edit_then_nudge(w: &World, args: &Args) -> Buffers {
+    let (got, mut bufs) = edit(w, args, "");
+    nudge(&w.hc, &mut bufs.io(), &got.expect("edits"));
+    bufs
+}
+
+fn what(text: &'static str) -> Args<'static> {
+    Args {
+        what: Some(text),
+        ..base()
+    }
+}
+
+#[test]
+fn an_outside_edit_types_the_line_once_into_the_coordinator() {
+    let w = world();
+    let coordinator = start_coordinator(&w.hc, &w.flock);
+    let bufs = edit_then_nudge(&w, &what("x"));
+    assert_eq!(
+        sends(&w.hc),
+        [(coordinator, "Flock details changed: demo".to_string())]
+    );
+    assert_eq!(bufs.err.text(), "");
+}
+
+#[test]
+fn an_edit_from_the_coordinators_own_terminal_sends_nothing() {
+    let w = world();
+    let coordinator = start_coordinator(&w.hc, &w.flock);
+    w.fx.set_env("HC_TERMINAL_ID", &coordinator);
+    let bufs = edit_then_nudge(&w, &what("x"));
+    assert!(sends(&w.hc).is_empty());
+    assert_eq!(bufs.err.text(), "");
+}
+
+#[test]
+fn a_blocked_coordinator_gets_nothing_and_the_edit_stays() {
+    let w = world();
+    let coordinator = start_coordinator(&w.hc, &w.flock);
+    w.hc.set_status(&coordinator, "blocked", None);
+    let bufs = edit_then_nudge(&w, &what("x"));
+    assert_eq!(sends(&w.hc).len(), 1, "the send is tried and refused by hc");
+    assert_eq!(bufs.err.text(), "");
+    assert_eq!(load_roster(&w.flock).what.as_deref(), Some("x"));
+}
+
+#[test]
+fn a_finished_or_vanished_coordinator_is_silent() {
+    for outcome in [SendOutcome::Finished, SendOutcome::NotFound] {
+        let w = world();
+        start_coordinator(&w.hc, &w.flock);
+        w.hc.force_send(outcome);
+        let bufs = edit_then_nudge(&w, &what("x"));
+        assert_eq!(bufs.err.text(), "");
+        assert_eq!(load_roster(&w.flock).what.as_deref(), Some("x"));
+    }
+}
+
+#[test]
+fn no_live_coordinator_means_no_send_and_no_noise() {
+    let w = world();
+    let bufs = edit_then_nudge(&w, &what("x"));
+    assert!(sends(&w.hc).is_empty());
+    assert_eq!(bufs.err.text(), "");
+    assert_eq!(load_roster(&w.flock).what.as_deref(), Some("x"));
+}
+
+#[test]
+fn an_edit_that_changes_nothing_sends_nothing() {
+    let w = world();
+    start_coordinator(&w.hc, &w.flock);
+    edit_then_nudge(&w, &what("x"));
+    let again = edit_then_nudge(&w, &what("x"));
+    assert_eq!(sends(&w.hc).len(), 1, "only the first edit sends");
+    assert_eq!(again.err.text(), "");
+}
+
+#[test]
+fn a_stale_terminal_id_still_gets_the_line_sent() {
+    let w = world();
+    let coordinator = start_coordinator(&w.hc, &w.flock);
+    w.fx.set_env("HC_TERMINAL_ID", "gone");
+    edit_then_nudge(&w, &what("x"));
+    assert_eq!(
+        sends(&w.hc),
+        [(coordinator, "Flock details changed: demo".to_string())]
+    );
+}
+
+#[test]
+fn a_failed_send_warns_once_and_the_edit_stays() {
+    let w = world();
+    start_coordinator(&w.hc, &w.flock);
+    w.hc.force_send(SendOutcome::Failed("pane is gone".to_string()));
+    let bufs = edit_then_nudge(&w, &what("x"));
+    let err = bufs.err.text();
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert!(err.starts_with("warning: "), "{err}");
+    assert!(err.contains("pane is gone"), "{err}");
+    assert_eq!(load_roster(&w.flock).what.as_deref(), Some("x"));
+}
+
+#[test]
+fn an_error_from_send_or_the_coordinator_lookup_warns_once() {
+    for call in ["send", "ls"] {
+        let w = world();
+        start_coordinator(&w.hc, &w.flock);
+        let (got, mut bufs) = edit(&w, &what("x"), "");
+        let edited = got.expect("edits");
+        w.hc.fail(call, 1);
+        nudge(&w.hc, &mut bufs.io(), &edited);
+        let err = bufs.err.text();
+        assert_eq!(err.lines().count(), 1, "{call}: {err}");
+        assert!(err.starts_with("warning: "), "{call}: {err}");
+        assert_eq!(load_roster(&w.flock).what.as_deref(), Some("x"));
+    }
 }

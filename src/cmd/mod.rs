@@ -103,7 +103,7 @@ pub fn dispatch_with(command: &Command, ctx: &Ctx, hc: &dyn Hc, io: &mut Io) -> 
                 remove_repos: remove_repo.clone(),
             },
         )
-        .map(drop),
+        .map(|edited| edit::nudge(hc, io, &edited)),
         Command::Spawn {
             role,
             child,

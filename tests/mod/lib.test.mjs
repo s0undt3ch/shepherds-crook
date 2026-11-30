@@ -412,3 +412,23 @@ test("flockForSpace skips closed flocks", () => {
   assert.equal(lib.flockForSpace("crook-a", [flock("a", { state: "done" })]), null);
   assert.equal(lib.flockForSpace("crook-a", [flock("a", { state: "done" }), flock("a")])?.state, "active");
 });
+
+test("linkLabel names a GitHub pull request or issue repo#number", () => {
+  assert.equal(lib.linkLabel("https://github.com/herdrdev/herdr-app/pull/247"), "herdr-app#247");
+  assert.equal(lib.linkLabel("https://github.com/herdrdev/herdr-app/issues/9/"), "herdr-app#9");
+  assert.equal(lib.linkLabel("https://github.com/herdrdev/herdr-app/pull/247?diff=split#files"), "herdr-app#247");
+});
+
+test("linkLabel falls back to the last path segment, then the host", () => {
+  assert.equal(lib.linkLabel("https://example.com/docs/getting%20started/"), "getting started");
+  assert.equal(lib.linkLabel("https://example.com/a/b?x=1#top"), "b");
+  assert.equal(lib.linkLabel("https://github.com/herdrdev/herdr-app"), "herdr-app");
+  assert.equal(lib.linkLabel("https://example.com"), "example.com");
+  assert.equal(lib.linkLabel("https://example.com/"), "example.com");
+  assert.equal(lib.linkLabel("https://example.com/%E0%A4%A"), "%E0%A4%A");
+});
+
+test("linkLabel copes with a URL that is not http(s)", () => {
+  assert.equal(lib.linkLabel("ftp://files.example.com/pub/readme.txt"), "readme.txt");
+  assert.equal(lib.linkLabel("not a url"), "not a url");
+});

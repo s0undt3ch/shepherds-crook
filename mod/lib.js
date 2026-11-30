@@ -86,6 +86,27 @@ export function flockForSpace(spaceId, flocks) {
 // The first non-blank line of Where it stands, for the list row.
 export const standsLine = (flock) => firstLine(flock?.where_it_stands);
 
+// A label for a link added without one: `repo#n` for a GitHub pull request or issue, else the last path segment, else the host.
+export function linkLabel(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return String(url).trim();
+  }
+  const parts = u.pathname.split("/").filter((s) => s !== "");
+  if (u.hostname === "github.com" && parts.length === 4 && /^(pull|issues)$/.test(parts[2]) && /^\d+$/.test(parts[3])) {
+    return `${parts[1]}#${parts[3]}`;
+  }
+  const last = parts.at(-1);
+  if (last === undefined) return u.host;
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+}
+
 // What to run to open a link in the browser, or null for anything that is not an http(s) URL.
 export function openUrlArgv(platform, url) {
   if (typeof url !== "string" || !/^https?:\/\//.test(url)) return null;

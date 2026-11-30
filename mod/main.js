@@ -23,6 +23,7 @@ import {
   standsLine,
   openUrlArgv,
   flockForSpace,
+  linkLabel,
 } from "./lib.js";
 
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -290,13 +291,12 @@ export default class Flocks extends View {
   }
 
   addLink(cx) {
-    const label = this.linkLabel.value().trim();
     const url = this.linkUrl.value().trim();
-    if (label === "" || url === "") return;
-    if (!/^https?:\/\//.test(url)) this.error = "A link's URL starts with http:// or https://.";
+    if (url === "") this.error = "Type the link's URL first.";
+    else if (!/^https?:\/\//.test(url)) this.error = "A link's URL starts with http:// or https://.";
     else if (this.propLinks.some((l) => l.url === url)) this.error = "That URL is already linked.";
     else {
-      this.propLinks.push({ label, url });
+      this.propLinks.push({ label: this.linkLabel.value().trim() || linkLabel(url), url });
       this.linkLabel.set_value("");
       this.linkUrl.set_value("");
       this.error = "";

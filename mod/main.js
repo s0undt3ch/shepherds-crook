@@ -654,14 +654,14 @@ export default class Flocks extends View {
   // The text boxes and list controls the New and Properties views share.
   ui() {
     const t = theme();
-    const label = (text) => div().pt(10).pb(6).text_size(11.5).text_color(t.dim).child(text);
+    const label = (text) => div().flex_none().pt(10).pb(6).text_size(11.5).text_color(t.dim).child(text);
     const frozen = (text, h) =>
-      div().h(h).px(10).py(8).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8)
+      div().flex_none().h(h).px(10).py(8).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8)
         .text_color(t.muted).child(text);
     const area = (state, h) =>
       this.busy
         ? frozen(state.value(), h)
-        : Textarea.new(state).h(h).px(10).py(8).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8).text_color(t.foreground);
+        : Textarea.new(state).flex_none().h(h).px(10).py(8).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8).text_color(t.foreground);
     const field = (state, marked) =>
       Input.new(state).h(32).px(10).rounded(9).border_1().border_color(marked ? t.blocked : t.input).bg(t.background).text_size(12.8).text_color(t.foreground);
     const remove = (id, action) =>
@@ -678,12 +678,12 @@ export default class Flocks extends View {
       h_flex().flex_none().h(30).gap(8).items_center()
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(r))
         .when(!this.busy, (el) => el.child(remove(`crook-unrepo-${i}`, (_e, cx) => { this.propRepos.splice(i, 1); cx.notify(); })));
-    const none = (text) => div().h(24).text_size(11.5).text_color(t.dim).child(text);
+    const none = (text) => div().flex_none().h(24).text_size(11.5).text_color(t.dim).child(text);
     const links = () => [
       ...this.propLinks.map(linkRow),
       ...(this.propLinks.length === 0 ? [none("No links.")] : []),
       ...(this.busy ? [] : [
-        h_flex().pt(4).gap(8).items_center()
+        h_flex().flex_none().pt(4).gap(8).items_center()
           .child(div().w(150).flex_none().child(field(this.linkLabel, this.marks.label)))
           .child(div().flex_1().min_w(0).child(field(this.linkUrl, this.marks.url)))
           .child(this.button("crook-add-link", "Add", false, (_e, cx) => this.addLink(cx))),
@@ -692,7 +692,7 @@ export default class Flocks extends View {
     const repos = () => [
       ...this.propRepos.map(repoRow),
       ...(this.propRepos.length === 0 ? [none("No repositories.")] : []),
-      ...(this.busy ? [] : [h_flex().pt(4).child(this.button("crook-add-repo", "Add repository…", false, (_e, cx) => this.addRepo(cx)))]),
+      ...(this.busy ? [] : [h_flex().flex_none().pt(4).child(this.button("crook-add-repo", "Add repository…", false, (_e, cx) => this.addRepo(cx)))]),
     ];
     // A collapsed section is one clickable line with a count.
     const fold = (id, text, count, open, toggle) =>
@@ -719,7 +719,7 @@ export default class Flocks extends View {
                   .border_color(this.marks.name ? t.blocked : this.nameFocused ? t.accent : t.input).bg(t.background).text_size(12.8).text_color(t.foreground),
           )
           .child(
-            div().pt(6).text_size(11.5).text_color(bad ? t.blocked : t.dim)
+            div().flex_none().pt(6).text_size(11.5).text_color(bad ? t.blocked : t.dim)
               .child(bad ? slug.message : "Lower-case letters, digits and dashes. Used for the folder, the space and branch names."),
           )
           .child(label("What (optional)"))
@@ -731,9 +731,9 @@ export default class Flocks extends View {
           .child(fold("crook-fold-repos", "Repositories", this.propRepos.length, this.reposOpen, () => { this.reposOpen = !this.reposOpen; }))
           .when(this.reposOpen, (el) => el.children(repos())),
       )
-      .when(Boolean(this.error), (el) => el.child(div().pt(8).text_color(t.blocked).child(this.error)))
+      .when(Boolean(this.error), (el) => el.child(div().flex_none().pt(8).text_color(t.blocked).child(this.error)))
       .child(
-        h_flex().pt(12).gap(8).justify_end().items_center()
+        h_flex().flex_none().pt(12).gap(8).justify_end().items_center()
           .when(this.busy, (el) => el.child(this.spinner()))
           .when(!this.busy, (el) =>
             el.child(this.button("crook-back", "Back", false, (_e, cx) => this.show("list", cx)))
@@ -765,9 +765,9 @@ export default class Flocks extends View {
           .child(label("Repositories"))
           .children(repos()),
       )
-      .when(Boolean(this.error), (el) => el.child(div().pt(8).text_color(t.blocked).child(this.error)))
+      .when(Boolean(this.error), (el) => el.child(div().flex_none().pt(8).text_color(t.blocked).child(this.error)))
       .child(
-        h_flex().pt(12).gap(8).justify_end().items_center()
+        h_flex().flex_none().pt(12).gap(8).justify_end().items_center()
           .when(this.busy, (el) => el.child(this.spinner()))
           .when(!this.busy, (el) =>
             el.child(this.button("crook-props-back", "Back", false, (_e, cx) => this.show("list", cx)))
@@ -857,7 +857,7 @@ export default class Flocks extends View {
     if (!f) return frame().child(div().text_color(t.dim).child("This space is not a flock."));
     const lines = (text) => text.split(/\r?\n/).map((l) => div().min_h(16).child(l));
     const section = (name, body) =>
-      v_flex().gap(2).child(div().text_size(11).text_color(t.dim).child(name)).child(body);
+      v_flex().flex_none().gap(2).child(div().text_size(11).text_color(t.dim).child(name)).child(body);
     const link = (l, i) =>
       hold(v_flex().id(`crook-win-link-${i}`).min_w(0).cursor_pointer().on_click((_e, cx) => this.openLink(l.url, cx)))
         .child(div().truncate().text_color(t.accent).child(`${l.label}  ·  ${l.url}`));

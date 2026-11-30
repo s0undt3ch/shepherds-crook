@@ -14,7 +14,8 @@ links:
 
 # Show a flock with herdr-app's own space, tab and agent tree
 
-Amended by [0029](0029-a-flocks-panel-and-each-flock-s-task-links-and-repositories.md) (proposed): a Flocks panel in a crook-installed layout shows what the tree cannot.
+Amended by [0029](0029-each-flock-s-task-links-and-repositories.md) (proposed): the Flocks dialog shows each
+flock's task, links and repositories, and opens on the focused space; there is still no flock panel.
 
 ## Context and problem statement
 

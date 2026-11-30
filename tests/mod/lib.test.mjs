@@ -407,3 +407,8 @@ test("flockForSpace finds the flock by its space id, else null", () => {
   assert.equal(lib.flockForSpace("", flocks), null);
   assert.equal(lib.flockForSpace("crook-a", undefined), null);
 });
+
+test("flockForSpace skips closed flocks", () => {
+  assert.equal(lib.flockForSpace("crook-a", [flock("a", { state: "closed" })]), null);
+  assert.equal(lib.flockForSpace("crook-a", [flock("a", { state: "closed" }), flock("a")])?.state, "active");
+});

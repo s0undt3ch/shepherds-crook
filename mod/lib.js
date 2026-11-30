@@ -76,10 +76,11 @@ export function propertiesEdit(before, now) {
   return edit;
 }
 
-// The flock whose space the app focused. A flock's space id is `crook-<slug>` (the `space` field says so too).
+// The active flock whose space the app focused. A flock's space id is `crook-<slug>` (the `space` field says so too).
+// A closed flock is skipped: `crook edit` refuses it.
 export function flockForSpace(spaceId, flocks) {
   if (typeof spaceId !== "string" || spaceId === "") return null;
-  return (flocks ?? []).find((f) => f.space === spaceId || `crook-${f.slug}` === spaceId) ?? null;
+  return (flocks ?? []).find((f) => f.state === "active" && (f.space === spaceId || `crook-${f.slug}` === spaceId)) ?? null;
 }
 
 // The first non-blank line of Where it stands, for the list row.

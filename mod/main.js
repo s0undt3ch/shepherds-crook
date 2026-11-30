@@ -101,7 +101,9 @@ export default class Flocks extends View {
     // Read now: later the focus may have moved (spike 30).
     const at = focused();
     this.spaceId = at?.space ?? null;
-    this.spaceFolder = at?.cwd || spaces().find((s) => s.id === this.spaceId)?.folder || null;
+    const space = spaces().find((s) => s.id === this.spaceId);
+    // The space's own folder, not the terminal's cwd: a cd into a subfolder or a remote path would be refused.
+    this.spaceFolder = space ? (space.machine ? null : space.folder || at?.cwd || null) : at?.cwd || null;
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.refresh(cx);
@@ -166,6 +168,7 @@ export default class Flocks extends View {
   // `init.repos` fills the New view's repositories (the Flocks "new" entry point for a pre-filled repository).
   show(view, cx, init = {}) {
     this.view = view;
+    this.routed = true; // once the person navigates, a late status answer must not move them
     this.error = "";
     if (view === "new") this.resetNew(init);
     // The target mounts on the next frame, so ask again shortly after.

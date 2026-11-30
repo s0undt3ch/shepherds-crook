@@ -249,12 +249,15 @@ pub fn coordinator_prompt(
         notes_folder.display(),
         call_rule(crook)
     );
-    if let Some(what) = what {
-        prompt.push_str("\n\nWhat: ");
-        prompt.push_str(what);
-        if let Some(why) = why {
-            prompt.push_str("\nWhy: ");
-            prompt.push_str(why);
+    let lines = [("What", what), ("Why", why)];
+    for (i, (label, text)) in lines.iter().enumerate() {
+        if let Some(text) = text {
+            prompt.push_str(if i == 0 || lines[0].1.is_none() {
+                "\n\n"
+            } else {
+                "\n"
+            });
+            prompt.push_str(&format!("{label}: {text}"));
         }
     }
     prompt

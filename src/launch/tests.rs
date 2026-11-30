@@ -179,6 +179,22 @@ fn the_first_prompt_without_a_why_has_only_the_what_line() {
 }
 
 #[test]
+fn the_first_prompt_with_only_a_why_carries_it() {
+    let spec = coordinator(&coord(
+        common(None, flock()),
+        Session::New(SID),
+        None,
+        None,
+        Some("it matters"),
+    ));
+    let prompt = spec.argv.last().expect("prompt");
+    assert!(
+        prompt.ends_with("follow it.\n\nWhy: it matters"),
+        "{prompt}"
+    );
+}
+
+#[test]
 fn golden_child_first_start() {
     let spec = child(&kid(common(Some("/opt/crook"), flock()), Session::New(SID)));
     assert_eq!(spec.name, "demo.auth");

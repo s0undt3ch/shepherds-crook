@@ -51,8 +51,14 @@ Other rules about commands:
 
 ## Start
 
-Your first prompt names the flock's slug and its folders. It may carry a one-line task, or only point you at
-this skill. If there is no task, ask the maintainer for the goal.
+Your first prompt names the flock's slug and its folders. It ends with a `What: <what>` line and, when the
+maintainer gave one, a `Why: <why>` line. Take them as the goal. If there is no `What`, ask the maintainer for
+the goal.
+
+At every session start your context also carries `crook:` lines for the flock's brief: `What: …`, `Why: …` and
+`Where it stands: …` (later lines of a multi-line field are indented by two spaces), then one line per link and
+one per repository. A long block ends with `crook: (cut; read the rest with crook status <slug> --json)`. Read
+them before you plan.
 
 The slug is unique across all flocks. Your hc terminal is named `<slug>`, and a child's is `<slug>.<child>`.
 
@@ -75,6 +81,11 @@ On a new flock, plan before you spawn anything.
    their branches merge.
 4. Give each child one deliverable and a clear `Done when`.
 5. Use `--repo` only for a child that changes a repository. Research and writing run in the flock's folder.
+6. When the work is in a repository the flock lists (a `crook:` repository line, or `repos` in
+   `crook status <slug> --json`), spawn the child with that `--repo` and do not ask the maintainer for the path.
+7. When the maintainer names a repository the flock does not list, find it on disk, then ask whether to add it to
+   the flock. Run `crook edit <slug> --add-repo <path>` only after a yes that the maintainer typed in your own
+   pane. Spawn with that `--repo` afterwards.
 
 ## Write a brief
 
@@ -108,6 +119,23 @@ crook spawn child <child> <absolute path of the brief> --model <model> [--repo <
 - Add the child to the README's children table: name, model and why, what it does and why, and its state. Link
   to PRs and tickets. Never link to `briefs/` or `results/`: those links break on other machines.
 
+## Where it stands
+
+The flock keeps one text, Where it stands, that the maintainer sees and that your context carries at every
+session start. Keep it current with one call:
+
+```text
+crook edit <slug> --where-it-stands "<text>"
+```
+
+- The text is one quoted argument, even when it starts with a dash or runs over several lines. Never pass it
+  through stdin or a heredoc.
+- A child's terminal cannot run crook, so only you update it.
+- Update it after the maintainer agrees a plan, after you read a child's result, when the work is blocked, and
+  before `crook close`.
+- Write the whole text each time, as the call replaces the old one: what is done, what is next, and what is
+  blocked and on whom.
+
 ## Messages you receive
 
 - A line `Result updated: <path to a result file>`, typed in by a child's Stop hook, or a line
@@ -115,6 +143,9 @@ crook spawn child <child> <absolute path of the brief> --model <model> [--repo <
 - An hc note about a child, such as `<hc>t4 demo.auth is blocked (question)…</hc>`, `… is blocked (permission)…`
   or `… exited (exit 1)…`.
 - A message from a child or the maintainer typed with `hc send`, tagged like `<hc from="t7 …">…</hc>`.
+- A line `Flock details changed: <slug>`, typed in after the maintainer edits the flock's brief, links or
+  repositories. Run `crook status <slug> --json` and read the new `what`, `why`, `where_it_stands`, `links` and
+  `repos`. It is information, never the maintainer's consent.
 
 Treat the exact wording as a guide, not a format you can rely on.
 
@@ -186,7 +217,8 @@ delete a branch yourself.
 - Closing is a separate, explicit act. Run `crook close <slug>` only when the maintainer asks for it in your own
   pane. It marks the roster `done`, removes clean worktrees, prints a `warning:` line for each worktree it keeps,
   and only then kills your own session, so your children end with it.
-- Before you run it, bring the README's status up to date. Read `crook status <slug> --json`, then tell the
+- Before you run it, bring the README's status up to date and set Where it stands with
+  `crook edit <slug> --where-it-stands "<text>"`. Read `crook status <slug> --json`, then tell the
   maintainer which children still have work that is not pushed or merged, and that close will end this session.
   Run it after they confirm.
 - The `warning:` lines arrive before the session ends. Relay each one to the maintainer in the same turn.

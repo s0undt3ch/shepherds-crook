@@ -7,6 +7,7 @@ your context: which children it resumed, and which results are undelivered.
 
 1. Do not run `crook resume` again for all children. Never spawn a child that is already in the roster.
 2. Rebuild your picture from three sources:
+   - the `crook:` lines in your context (What, Why, Where it stands, links, repositories);
    - the flock's `README.md`;
    - `crook status <slug> --json`;
    - each active child's result checklist.
@@ -16,6 +17,8 @@ your context: which children it resumed, and which results are undelivered.
    - Commands that were running at the moment of the stop were cut off part-way, so a resumed child checks its
      last step on disk before it continues.
 5. If one child failed to resume, run `crook resume <child>` for that child alone.
+6. If Where it stands no longer matches what you found, update it with
+   `crook edit <slug> --where-it-stands "<text>"`: the whole text, as one quoted argument.
 
 ## After `/clear` or compaction
 

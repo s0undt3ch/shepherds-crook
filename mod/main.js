@@ -180,7 +180,7 @@ export default class Flocks extends View {
     this.error = "";
     cx.spawn((cx) =>
       this.guarded(cx, "starting…", async () => {
-        const r = await runCrook(newArgs(slug, task));
+        const r = await runCrook(newArgs(slug, { what: task }));
         if (!r.ok) {
           this.error = r.error;
           return;

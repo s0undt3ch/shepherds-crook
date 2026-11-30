@@ -30,16 +30,43 @@ test("the shim script is the D22 expression", () => {
   assert.deepEqual(lib.crookArgv(["status", "--json"]), ["-c", lib.SHIM_SCRIPT, "crook", "status", "--json"]);
 });
 
-test("the sh launcher passes awkward arguments through unchanged", () => {
+const NASTY = `it's "quoted" $HOME \`id\` $(id)\nsecond line; rm -rf /\n-leading`;
+const argvThroughSh = (args) => {
   const dir = mkdtempSync(join(tmpdir(), "crook-mod-"));
   const fake = join(dir, "fake-crook");
   // Prints each argument NUL-terminated so newlines in a value survive.
   writeFileSync(fake, '#!/bin/sh\nfor a in "$@"; do printf "%s\\0" "$a"; done\n');
   chmodSync(fake, 0o755);
-  const task = `it's "quoted" $HOME \`id\` $(id)\nsecond line; rm -rf /\n-leading`;
-  const args = lib.newArgs("login-bug", task);
   const out = execFileSync("sh", lib.crookArgv(args), { env: { CROOK_BIN: fake, PATH: process.env.PATH } });
-  assert.deepEqual(out.toString().split("\0").slice(0, -1), ["new", "login-bug", `--what=${task}`]);
+  return out.toString().split("\0").slice(0, -1);
+};
+
+test("the sh launcher passes awkward arguments through unchanged", () => {
+  assert.deepEqual(argvThroughSh(lib.newArgs("login-bug", { what: NASTY, why: NASTY })), [
+    "new", "login-bug", `--what=${NASTY}`, `--why=${NASTY}`,
+  ]);
+  assert.deepEqual(
+    argvThroughSh(
+      lib.editArgs("a", {
+        what: NASTY,
+        why: NASTY,
+        whereItStands: NASTY,
+        addLinks: [{ label: "-x", url: "https://e.com/?a=$(id)" }, { label: NASTY, url: "https://e.com/2" }],
+        removeLinks: ["https://e.com/old"],
+        addRepos: ["/r/$HOME `id`"],
+        removeRepos: ["/r/-old"],
+      }),
+    ),
+    [
+      "edit", "a", `--what=${NASTY}`, `--why=${NASTY}`, `--where-it-stands=${NASTY}`,
+      "--add-link", "-x", "https://e.com/?a=$(id)", "--add-link", NASTY, "https://e.com/2",
+      "--remove-link", "https://e.com/old", "--add-repo", "/r/$HOME `id`", "--remove-repo", "/r/-old",
+    ],
+  );
+  assert.deepEqual(
+    argvThroughSh(lib.newArgs("a", { links: [{ label: "-x", url: "https://e.com" }], repos: ["/r/-p"] })),
+    ["new", "a", "--link", "-x", "https://e.com", "--repo", "/r/-p"],
+  );
 });
 
 test("the launcher exits 126 or 127 when no crook exists, and follows MISE_DATA_DIR then XDG_DATA_HOME", () => {
@@ -64,14 +91,62 @@ test("the launcher exits 126 or 127 when no crook exists, and follows MISE_DATA_
   }
 });
 
-test("newArgs adds --what only for a non-blank task, as one argument", () => {
-  assert.deepEqual(lib.newArgs("a", ""), ["new", "a"]);
-  assert.deepEqual(lib.newArgs("a", "  \n "), ["new", "a"]);
-  assert.deepEqual(lib.newArgs("a", undefined), ["new", "a"]);
-  assert.deepEqual(lib.newArgs("a", " do it \n"), ["new", "a", "--what=do it"]);
+test("newArgs leaves out blank what and why, and sends each text as one argument", () => {
+  assert.deepEqual(lib.newArgs("a", {}), ["new", "a"]);
+  assert.deepEqual(lib.newArgs("a"), ["new", "a"]);
+  assert.deepEqual(lib.newArgs("a", { what: "", why: "  \n " }), ["new", "a"]);
+  assert.deepEqual(lib.newArgs("a", { what: " do it \n", why: " because " }), ["new", "a", "--what=do it", "--why=because"]);
+  assert.deepEqual(lib.newArgs("a", { links: [], repos: [] }), ["new", "a"]);
+  assert.deepEqual(
+    lib.newArgs("a", { links: [{ label: "L1", url: "https://a" }, { label: "L2", url: "https://b" }], repos: ["/r1", "/r2"] }),
+    ["new", "a", "--link", "L1", "https://a", "--link", "L2", "https://b", "--repo", "/r1", "--repo", "/r2"],
+  );
+  // A lone dash would make crook read stdin.
+  assert.deepEqual(lib.newArgs("a", { what: "-" }), ["new", "a", "--what=- "]);
   assert.deepEqual(lib.openArgs("a"), ["open", "a"]);
   assert.deepEqual(lib.closeArgs("a"), ["close", "a"]);
   assert.deepEqual(lib.statusArgs(), ["status", "--json"]);
+});
+
+test("editArgs sends only what is present; an empty string clears; nothing to send is null", () => {
+  assert.equal(lib.editArgs("a", {}), null);
+  assert.equal(lib.editArgs("a"), null);
+  assert.equal(lib.editArgs("a", { addLinks: [], removeLinks: [], addRepos: [], removeRepos: [] }), null);
+  assert.equal(lib.editArgs("a", { what: undefined }), null);
+  assert.deepEqual(lib.editArgs("a", { what: "" }), ["edit", "a", "--what="]);
+  assert.deepEqual(lib.editArgs("a", { why: "", whereItStands: "" }), ["edit", "a", "--why=", "--where-it-stands="]);
+  assert.deepEqual(lib.editArgs("a", { what: " keep spaces \n" }), ["edit", "a", "--what= keep spaces \n"]);
+  assert.deepEqual(lib.editArgs("a", { whereItStands: "now" }), ["edit", "a", "--where-it-stands=now"]);
+  // `--flag=-` would make crook read stdin; the mod never means that.
+  assert.deepEqual(lib.editArgs("a", { what: "-", why: "-" }), ["edit", "a", "--what=- ", "--why=- "]);
+  assert.deepEqual(lib.editArgs("a", { what: "--" }), ["edit", "a", "--what=--"]);
+  assert.deepEqual(
+    lib.editArgs("a", {
+      addLinks: [{ label: "L", url: "https://x" }],
+      removeLinks: ["https://y"],
+      addRepos: ["/r"],
+      removeRepos: ["/s"],
+    }),
+    ["edit", "a", "--add-link", "L", "https://x", "--remove-link", "https://y", "--add-repo", "/r", "--remove-repo", "/s"],
+  );
+});
+
+test("standsLine is the first non-blank line, trimmed", () => {
+  assert.equal(lib.standsLine({ where_it_stands: "\n  \r\n  first  \nsecond" }), "first");
+  assert.equal(lib.standsLine({ where_it_stands: "one" }), "one");
+  assert.equal(lib.standsLine({ where_it_stands: "  \n " }), "");
+  assert.equal(lib.standsLine({ where_it_stands: null }), "");
+  assert.equal(lib.standsLine({}), "");
+  assert.equal(lib.standsLine(undefined), "");
+});
+
+test("openUrlArgv opens http(s) links only", () => {
+  assert.deepEqual(lib.openUrlArgv("macos", "https://e.com/a?b=1"), ["open", "https://e.com/a?b=1"]);
+  assert.deepEqual(lib.openUrlArgv("linux", "http://e.com"), ["xdg-open", "http://e.com"]);
+  assert.deepEqual(lib.openUrlArgv("windows", "https://e.com"), ["xdg-open", "https://e.com"]);
+  for (const bad of ["file:///etc/passwd", "javascript:alert(1)", "ftp://x", "e.com", "", "-a", " https://e.com", "HTTPS://e.com", null, undefined]) {
+    assert.equal(lib.openUrlArgv("macos", bad), null, String(bad));
+  }
 });
 
 test("checkSlug follows D27 and D36", () => {
@@ -127,17 +202,38 @@ test("closeToast", () => {
   assert.equal(t.body, "kept worktree /x: one\nkept worktree /y: two");
 });
 
+const NO_BRIEF = { what: null, why: null, where_it_stands: null, links: [], repos: [] };
+
 test("parseStatus reads the fields the mod uses and ignores the rest", () => {
   const r = lib.parseStatus(
     status([flock("a", { coordinator: { x: 1 }, children: [], extra: true })], { future: 1, hc_error: "no core" }),
   );
   assert.deepEqual(r, {
-    flocks: [{ slug: "a", folder: flock("a").folder, state: "active", space: "crook-a" }],
+    flocks: [{ slug: "a", folder: flock("a").folder, state: "active", space: "crook-a", ...NO_BRIEF }],
     crookVersion: "0.1.0",
     hcError: "no core",
   });
   assert.equal(lib.parseStatus(status([])).hcError, null);
   assert.deepEqual(lib.parseStatus(status([])).flocks, []);
+});
+
+test("parseStatus keeps the brief fields and defaults bad ones", () => {
+  const brief = {
+    what: "w", why: "y", where_it_stands: "s",
+    links: [{ label: "L", url: "https://x", extra: 1 }],
+    repos: ["/r"],
+  };
+  const [f] = lib.parseStatus(status([flock("a", brief)])).flocks;
+  assert.deepEqual({ what: f.what, why: f.why, where_it_stands: f.where_it_stands, links: f.links, repos: f.repos }, {
+    ...brief, links: [{ label: "L", url: "https://x" }],
+  });
+  const [g] = lib.parseStatus(
+    status([flock("a", { what: 3, why: [], where_it_stands: {}, links: "x", repos: [1, "/ok"] })]),
+  ).flocks;
+  assert.deepEqual({ what: g.what, why: g.why, where_it_stands: g.where_it_stands, links: g.links, repos: g.repos },
+    { ...NO_BRIEF, repos: ["/ok"] });
+  const [h] = lib.parseStatus(status([flock("a", { links: [null, { label: "L" }, { label: "M", url: "https://m" }] })])).flocks;
+  assert.deepEqual(h.links, [{ label: "M", url: "https://m" }]);
 });
 
 test("parseStatus refuses what it cannot read", () => {
@@ -153,7 +249,7 @@ test("parseStatus refuses what it cannot read", () => {
 
 test("parseStatus drops entries without a slug and defaults missing strings", () => {
   const r = lib.parseStatus(JSON.stringify({ version: 1, flocks: [null, 3, {}, { slug: 5 }, { slug: "ok" }] }));
-  assert.deepEqual(r.flocks, [{ slug: "ok", folder: "", state: "", space: "" }]);
+  assert.deepEqual(r.flocks, [{ slug: "ok", folder: "", state: "", space: "", ...NO_BRIEF }]);
   assert.equal(r.crookVersion, "");
 });
 
@@ -247,7 +343,7 @@ test("status JSON validates against schema/status.schema.json", { skip: !existsS
     status([
       flock("a", {
         notes_folder: "/n",
-        what: null, why: null, where_it_stands: null, links: [], repos: [],
+        what: "w", why: null, where_it_stands: "s\nt", links: [{ label: "L", url: "https://x" }], repos: ["/r"],
         coordinator: { session_id: "s", terminal: { id: "t1", state: "idle", app: "claude-code" } },
         children: [
           {
@@ -263,4 +359,9 @@ test("status JSON validates against schema/status.schema.json", { skip: !existsS
   assert.notDeepEqual(validate(schema, { ...sample, version: 2 }), []);
   // What the mod reads must come back out of what the schema accepts.
   assert.equal(lib.parseStatus(JSON.stringify(sample)).error, undefined);
+  assert.equal(lib.parseStatus(JSON.stringify(sample)).flocks[0].links[0].url, "https://x");
+  // The schema requires the five fields, but the mod still parses a flock without them (an older crook).
+  const bare = JSON.parse(status([flock("b")]));
+  assert.ok(validate(schema, bare).some((e) => e.includes("missing links")));
+  assert.deepEqual(lib.parseStatus(JSON.stringify(bare)).flocks[0].links, []);
 });

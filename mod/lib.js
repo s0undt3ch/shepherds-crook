@@ -21,10 +21,45 @@ export const statusArgs = () => ["status", "--json"];
 export const openArgs = (slug) => ["open", slug];
 export const closeArgs = (slug) => ["close", slug];
 
-// `--what=<text>`, not `--what <text>`, so a task starting with a dash is still a value to clap.
-export function newArgs(slug, task) {
-  const text = (task ?? "").trim();
-  return text ? ["new", slug, `--what=${text}`] : ["new", slug];
+// A text sent as `--flag=<text>` is one argv item, so a leading dash is still a value to clap. Exactly `-` would
+// make crook read stdin, which the mod never means, so it goes with a trailing space.
+const textFlag = (flag, text) => `--${flag}=${text === "-" ? "- " : text}`;
+
+// A link flag takes two values, so it is the flag, the label and the URL as three items, never with `=` (R2).
+const linkFlag = (flag, { label, url }) => [flag, label, url];
+
+// `crook new <slug>` with the flock's brief. Blank what and why are left out.
+export function newArgs(slug, { what, why, links, repos } = {}) {
+  const args = ["new", slug];
+  const w = (what ?? "").trim();
+  const y = (why ?? "").trim();
+  if (w) args.push(textFlag("what", w));
+  if (y) args.push(textFlag("why", y));
+  for (const link of links ?? []) args.push(...linkFlag("--link", link));
+  for (const repo of repos ?? []) args.push("--repo", repo);
+  return args;
+}
+
+// `crook edit <slug>`; an absent key is left alone and "" clears a text. Null when there is nothing to send.
+export function editArgs(slug, edit = {}) {
+  const args = [];
+  if (edit.what !== undefined) args.push(textFlag("what", edit.what));
+  if (edit.why !== undefined) args.push(textFlag("why", edit.why));
+  if (edit.whereItStands !== undefined) args.push(textFlag("where-it-stands", edit.whereItStands));
+  for (const link of edit.addLinks ?? []) args.push(...linkFlag("--add-link", link));
+  for (const url of edit.removeLinks ?? []) args.push("--remove-link", url);
+  for (const repo of edit.addRepos ?? []) args.push("--add-repo", repo);
+  for (const repo of edit.removeRepos ?? []) args.push("--remove-repo", repo);
+  return args.length ? ["edit", slug, ...args] : null;
+}
+
+// The first non-blank line of Where it stands, for the list row.
+export const standsLine = (flock) => firstLine(flock?.where_it_stands);
+
+// What to run to open a link in the browser, or null for anything that is not an http(s) URL.
+export function openUrlArgv(platform, url) {
+  if (typeof url !== "string" || !/^https?:\/\//.test(url)) return null;
+  return [platform === "macos" ? "open" : "xdg-open", url];
 }
 
 // The slug rule from build-log D27 and D36: lower-case words joined by single dashes, at most 16 characters,
@@ -99,6 +134,13 @@ export function parseStatus(stdout) {
       folder: typeof f.folder === "string" ? f.folder : "",
       state: typeof f.state === "string" ? f.state : "",
       space: typeof f.space === "string" ? f.space : "",
+      what: typeof f.what === "string" ? f.what : null,
+      why: typeof f.why === "string" ? f.why : null,
+      where_it_stands: typeof f.where_it_stands === "string" ? f.where_it_stands : null,
+      links: (Array.isArray(f.links) ? f.links : [])
+        .filter((l) => l && typeof l.label === "string" && typeof l.url === "string")
+        .map((l) => ({ label: l.label, url: l.url })),
+      repos: (Array.isArray(f.repos) ? f.repos : []).filter((r) => typeof r === "string"),
     }));
   return {
     flocks,

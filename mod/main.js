@@ -3,7 +3,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { run, props, focused, closeOverlay, theme, spaces, terminals, exec, home, appHome, readTextFile, notify, checking, pickFolder, window } from "herdr";
+import { run, props, focused, openOverlay, closeOverlay, watchFolder, theme, spaces, terminals, exec, home, appHome, readTextFile, notify, checking, pickFolder, window } from "herdr";
 import {
   CROOK_TIMEOUT_MS,
   crookArgv,
@@ -56,6 +56,8 @@ async function readMarker() {
 
 export default class Flocks extends View {
   init(_props, cx) {
+    this.window = props()?.view === "window";
+    if (this.window) return this.initWindow();
     this.view = "list"; // "list" | "new" | "close" | "properties" | "space" | "pick"
     this.busy = false;
     this.busyText = "working…";
@@ -107,6 +109,76 @@ export default class Flocks extends View {
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.refresh(cx);
+  }
+
+  // The Flock window keeps no input and no focus. It starts knowing nothing: `focused()` is null right after an app
+  // restart (spike 30), so the space is read in every render.
+  initWindow() {
+    this.wSpace = undefined; // the space the last render saw; null means the app has not said yet
+    this.wFlock = null;
+    this.wLoaded = false;
+    this.wError = "";
+    this.error = "";
+    this.wRead = 0;
+    this.wFolder = null; // the folder under watch
+    this.wWatch = null;
+    this.wLoop = 0;
+  }
+
+  // Re-read status and find the focused space's flock. A late answer from an older read is dropped.
+  readWindow(cx) {
+    if (checking()) return;
+    const id = ++this.wRead;
+    cx.spawn(async (cx) => {
+      let status;
+      try {
+        status = await readStatus();
+      } catch (thrown) {
+        status = { error: String(thrown?.message ?? thrown) };
+      }
+      if (id !== this.wRead) return;
+      if (status.error) {
+        this.wError = status.error;
+      } else {
+        this.wError = "";
+        this.wFlock = flockForSpace(this.wSpace, status.flocks);
+        this.wLoaded = true;
+        this.watchFlock(this.wFlock?.folder ?? null, cx);
+      }
+      cx.notify();
+    });
+  }
+
+  // One watch loop on the flock's folder, restarted when the flock changes. crook writes `roster.json` by
+  // rename, which wakes the watch; no timer polls.
+  watchFlock(folder, cx) {
+    if (folder === this.wFolder) return;
+    this.wFolder = folder;
+    this.wWatch?.cancel();
+    this.wWatch = null;
+    const loop = ++this.wLoop;
+    if (!folder || checking()) return;
+    cx.spawn(async (cx) => {
+      while (loop === this.wLoop) {
+        const watch = watchFolder(folder);
+        this.wWatch = watch;
+        try {
+          await watch;
+        } catch {
+          return;
+        }
+        if (loop !== this.wLoop) return;
+        // One edit is a temporary file and a rename: let both land before reading.
+        await cx.sleep(150);
+        if (loop !== this.wLoop) return;
+        this.readWindow(cx);
+      }
+    });
+  }
+
+  showFlockWindow() {
+    openOverlay({ mod: "crook", kind: "window", key: "crook-flock", keep: true, props: { view: "window" } });
+    this.dismiss();
   }
 
   // After the first status answer: a flock's space opens its Properties, another space with a folder offers the
@@ -669,6 +741,7 @@ export default class Flocks extends View {
           .when(this.busy, (el) => el.child(this.spinner()))
           .when(!this.busy, (el) =>
             el.child(this.button("crook-props-back", "Back", false, (_e, cx) => this.show("list", cx)))
+              .child(this.button("crook-show-window", "Show flock window", false, () => this.showFlockWindow()))
               .child(this.button("crook-save", "Save", true, (_e, cx) => this.saveProperties(cx))),
           ),
       );
@@ -734,7 +807,51 @@ export default class Flocks extends View {
       );
   }
 
-  render() {
+  // The window's controls stop the press so that any other press drags it (herdr-app AGENTS.md, windows).
+  renderWindow(cx) {
+    const t = theme();
+    const at = focused();
+    const space = at?.space ?? null;
+    if (space !== this.wSpace) {
+      this.wSpace = space;
+      if (space !== null) this.readWindow(cx);
+    }
+    const hold = (el) => el.on_mouse_down("left", (_e, cx) => cx.stop_propagation());
+    const frame = () => v_flex().w(380).p(12).gap(6).bg(t.popover).text_color(t.foreground).text_size(12.5);
+    const f = this.wFlock;
+    if (this.wError) return frame().child(div().text_color(t.blocked).child(this.wError));
+    if (space === null || !this.wLoaded) return frame().child(div().text_color(t.dim).child("…"));
+    if (!f) return frame().child(div().text_color(t.dim).child("This space is not a flock."));
+    const lines = (text) => text.split(/\r?\n/).map((l) => div().min_h(16).child(l));
+    const section = (name, body) =>
+      v_flex().gap(2).child(div().text_size(11).text_color(t.dim).child(name)).child(body);
+    const link = (l, i) =>
+      hold(v_flex().id(`crook-win-link-${i}`).min_w(0).cursor_pointer().on_click((_e, cx) => this.openLink(l.url, cx)))
+        .child(div().truncate().text_color(t.accent).child(`${l.label}  ·  ${l.url}`));
+    const empty = !f.what && !f.why && !f.where_it_stands;
+    return frame().max_h(560)
+      .child(
+        h_flex().items_center().gap(8)
+          .child(div().flex_1().truncate().text_size(14).font_semibold().child(f.slug))
+          .child(
+            hold(div().id("crook-win-close").flex_none().px(6).text_size(14).text_color(t.dim).cursor_pointer()
+              .hover((s) => s.text_color(t.foreground)).on_click(() => closeOverlay(props().overlay))).child("×"),
+          ),
+      )
+      .child(
+        v_flex().id("crook-win-body").min_h(0).gap(8).overflow_y_scroll()
+          .when(Boolean(f.what), (el) => el.child(section("What", v_flex().children(lines(f.what)))))
+          .when(Boolean(f.why), (el) => el.child(section("Why", v_flex().children(lines(f.why)))))
+          .when(Boolean(f.where_it_stands), (el) => el.child(section("Where it stands", v_flex().children(lines(f.where_it_stands)))))
+          .when(empty, (el) => el.child(div().text_color(t.dim).child("No brief yet. Edit it in the Flocks dialog.")))
+          .when(f.links.length > 0, (el) => el.child(section("Links", v_flex().children(f.links.map(link)))))
+          .when(f.repos.length > 0, (el) => el.child(section("Repositories", v_flex().children(f.repos.map((r) => div().truncate().text_color(t.muted).child(r)))))),
+      )
+      .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)));
+  }
+
+  render(cx) {
+    if (this.window) return this.renderWindow(cx);
     const t = theme();
     const body = { new: () => this.renderNew(), close: () => this.renderClose(), properties: () => this.renderProperties(), space: () => this.renderSpace(), pick: () => this.renderPick() }[this.view]?.() ?? this.renderList();
     return v_flex().id("crook-root").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))

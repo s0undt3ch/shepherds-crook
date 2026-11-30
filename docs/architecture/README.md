@@ -47,6 +47,7 @@ that decisions cite lives in [`research/`](research/).
 | [0027](decisions/0027-the-coordinator-calls-crook-by-a-literal-path.md) | The coordinator calls crook by a literal path | Accepted |
 | [0028](decisions/0028-the-coordinator-s-hc-calls-and-brief-writes-under-default-mode.md) | The coordinator's hc calls and brief writes under default mode | Accepted |
 | [0029](decisions/0029-each-flock-s-brief-links-and-repositories.md) | Each flock's brief, links and repositories | Accepted |
+| [0030](decisions/0030-the-flock-window-shows-each-repository-and-the-children-working-in-it.md) | The Flock window shows each repository and the children working in it | Proposed |
 
 ## Open questions
 

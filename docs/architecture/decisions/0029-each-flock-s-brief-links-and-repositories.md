@@ -12,9 +12,14 @@ links:
   kind: amends
 - target: 20
   kind: amends
+- target: 30
+  kind: amendedby
 ---
 
 # Each flock's brief, links and repositories
+
+Amended by [0030](0030-the-flock-window-shows-each-repository-and-the-children-working-in-it.md) (proposed): the
+Flock window adds a tree of the flock's repositories and the children working in each.
 
 ## Context and problem statement
 

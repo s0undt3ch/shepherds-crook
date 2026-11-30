@@ -14,8 +14,9 @@
 #
 # Scenarios (T3 parts): S1 core start and no "Transcript saving is off" line, S4 stop-hook delivery (and what /clear
 # does), S5 blocked coordinator, S6 core stop and resume, S7 upgrade self-reload, S9 model change and memory, S11
-# blocked child, S12 step-up question, S15 Where it stands and the nudge (0029), S16 a listed repository (0029). Each uses its own flock, so --only picks any of them. The pass checks read files, hc and the
-# transcripts, never what a model says it did. A step the model would not do is NOT EXERCISED, not a failure.
+# blocked child, S12 step-up question, S15 Where it stands and the nudge (0029), S16 a listed repository (0029).
+# Each uses its own flock, so --only picks any of them. The pass checks read files, hc and the transcripts, never
+# what a model says it did. A step the model would not do is NOT EXERCISED, not a failure.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh

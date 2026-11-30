@@ -85,8 +85,11 @@ pub fn run(
         validate_link(link)?;
     }
     edit.add_links.clone_from(&args.add_links);
+    let mut notes = Vec::new();
     for path in &args.add_repos {
-        edit.add_repos.push(resolve_repo(ctx, path)?);
+        let (top, note) = resolve_repo_noted(ctx, path)?;
+        edit.add_repos.push(top);
+        notes.extend(note);
     }
     for path in &args.remove_repos {
         edit.remove_repos.push(resolve_existing_repo(ctx, path));
@@ -103,6 +106,9 @@ pub fn run(
         io.say("nothing changed");
     } else {
         io.say(format!("updated {slug}: {}", changed.join(", ")));
+    }
+    for note in notes {
+        io.say(note);
     }
     Ok(Edited {
         slug: slug.to_string(),
@@ -245,9 +251,14 @@ fn canonical(path: &Path) -> Result<PathBuf, Error> {
     })
 }
 
-/// The canonical working-tree top of the repository `path` is the top of. A folder below the top, or
-/// outside git, is refused (ADR 0029).
+/// The canonical working-tree top of the repository holding `path`, which may be the top or a folder inside it
+/// (R17, changed from ADR 0029's refusal after the final review). A folder outside git is refused.
 pub fn resolve_repo(ctx: &Ctx, path: &Path) -> Result<PathBuf, Error> {
+    resolve_repo_noted(ctx, path).map(|(top, _)| top)
+}
+
+/// As `resolve_repo`, plus the line to tell the maintainer when the stored top is not the folder they gave.
+pub fn resolve_repo_noted(ctx: &Ctx, path: &Path) -> Result<(PathBuf, Option<String>), Error> {
     let given = expand_home(ctx, path)?;
     let top = git::toplevel(ctx.runner, &given).map_err(|e| match e {
         Error::Git { message, .. } => Error::Flock(if message.contains("not a git repository") {
@@ -261,14 +272,14 @@ pub fn resolve_repo(ctx: &Ctx, path: &Path) -> Result<PathBuf, Error> {
         other => other,
     })?;
     let top = canonical(&top)?;
-    if canonical(&given)? != top {
-        return Err(Error::Flock(format!(
-            "{} is inside the repository at {}; give that folder instead",
-            given.display(),
-            top.display()
-        )));
-    }
-    Ok(top)
+    let note = (canonical(&given)? != top).then(|| {
+        format!(
+            "stored {} (the top of the repository holding {})",
+            top.display(),
+            path.display()
+        )
+    });
+    Ok((top, note))
 }
 
 /// A repository to remove may be gone, so a path that does not resolve is matched as given.

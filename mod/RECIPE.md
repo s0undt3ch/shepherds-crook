@@ -38,8 +38,9 @@ does, and has Cancel and "Close flock".
   `--where-it-stands=` (empty clears it), `--add-link`, `--remove-link`, `--add-repo` and `--remove-repo`. With no
   change it only returns to the list.
 - "Add this folder to a flock…" opens the pick view of active flocks. Picking one runs
-  `crook edit <slug> --add-repo <folder>`. crook stores the folder's working-tree top, or refuses it, and the dialog
-  shows crook's message.
+  `crook edit <slug> --add-repo <folder>`. crook stores the top of the repository holding the folder, even when the
+  folder is inside it, and prints a `stored <top> …` line. It refuses a folder outside git, and the dialog shows
+  crook's message.
 - Close runs `crook close <slug>` after the confirm. The toast lists each `kept worktree …` line crook printed on
   stderr, without its `warning:` prefix; other warnings are ignored.
 - "Show flock window" in Properties closes the dialog and opens the Flock window: a 380 px window overlay (kind

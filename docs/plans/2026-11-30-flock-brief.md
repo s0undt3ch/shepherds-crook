@@ -65,7 +65,7 @@ Each was read on 2026-11-30.
 - `watchFolder(dir)` resolves the next time anything in a local folder changes (herdr-app `AGENTS.md:1254-1265`).
 - A command the coordinator runs matches its allow rule only when it holds no variable (spike 27). Spike 27 did not
   try a heredoc or a pipe.
-- The mod's dialog is 560 by 460 (`mod/mod.json:4`) (now 640 by 700, D134).
+- The mod's dialog is 640 by 700 (`mod/mod.json:4`); it was 560 by 460 before 0029.
 
 ## Decisions this plan makes
 
@@ -74,8 +74,9 @@ Each was read on 2026-11-30.
 - **Roster fields**, top level: `what`, `why`, `where_it_stands` (each a string or null), `links` (a list of
   `{label, url}`), `repos` (a list of absolute paths). Empty text is stored as null.
 - **Validation:** a link's label is not blank; its URL starts with `http://` or `https://`. A repository is stored as
-  the canonical path of its working-tree top. A folder below the top is refused, and the message names the top. A
-  duplicate URL or repository is refused.
+  the canonical path of its working-tree top. A folder below the top is stored as that top, and crook says so (changed
+  by R17 after the final review; this plan first refused it). A folder outside git is refused, and so is a duplicate
+  URL or repository.
 - **Version 1:** read as having no brief, links or repositories. The next write of any kind saves version 2.
 - **Closed flocks:** `crook edit` refuses them, as `crook open` does.
 - **Command shape:** `crook edit <slug>` takes the slug or the folder name (D131). `--what`, `--why` and
@@ -163,7 +164,8 @@ The inputs most likely to bite, and the task whose tests pin each one:
 - Files: `src/cli.rs`, `src/cmd/mod.rs`, `src/cmd/edit.rs`, `src/cmd/edit/tests.rs`, `src/cli/tests.rs`.
 - ADRs: 0020 (amended command list), 0029, D131.
 - Tests: each flag round-trips through the roster; `-` reads stdin; two `-` flags are refused; a subfolder of a
-  repository is refused with the top in the message; `/repo/`, a symlink to it and `~/repo` all store the same
+  repository is stored as its top, with a `stored <top> (the top of the repository holding <given>)` line (changed by
+  R17 after the final review; this task first refused it); `/repo/`, a symlink to it and `~/repo` all store the same
   canonical path; a folder outside git is refused; a closed flock and an unknown flock are refused; a child's
   terminal is refused; a stale `$HC_TERMINAL_ID` still edits.
 - Done when: the tests pass.
@@ -286,8 +288,9 @@ The inputs most likely to bite, and the task whose tests pin each one:
 - What: at `init`, read `focused()`. Space id `crook-<slug>` of a known flock opens its Properties. Any other space
   with a folder offers **New flock from this space** (the New flock view with that folder as its repository) and
   **Add this folder to a flock…** (pick an active flock, then `crook edit --add-repo`). The mod does not check for
-  git: crook stores the working-tree top, or refuses a folder outside git, and the dialog shows crook's message. A
-  space with no folder opens the list. Every view reaches the list in one key.
+  git: crook stores the repository's working-tree top, even for a folder inside it, and says so (R17), or refuses a
+  folder outside git, and the dialog shows crook's message. A space with no folder opens the list. Every view
+  reaches the list in one key.
 - Files: `mod/main.js`, `mod/lib.js` (`flockForSpace(spaceId, flocks)`), `tests/mod/lib.test.mjs`.
 - ADRs: 0029 "The dialog and the palette".
 - Done when: `flockForSpace` is tested, and F5.6 passes all three cases, including crook's refusal of a folder

@@ -28,11 +28,13 @@ pub fn run(ctx: &Ctx, hc: &dyn Hc, io: &mut Io, args: &Args) -> Result<(), Error
     for link in &args.links {
         validate_link(link)?;
     }
-    let repos = args
-        .repos
-        .iter()
-        .map(|path| edit::resolve_repo(ctx, path))
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut repos = Vec::new();
+    let mut notes = Vec::new();
+    for path in &args.repos {
+        let (top, note) = edit::resolve_repo_noted(ctx, path)?;
+        repos.push(top);
+        notes.extend(note);
+    }
     let adds = BriefEdit {
         add_links: args.links.clone(),
         add_repos: repos.clone(),
@@ -49,6 +51,9 @@ pub fn run(ctx: &Ctx, hc: &dyn Hc, io: &mut Io, args: &Args) -> Result<(), Error
         // A folder without a roster would burn the slug.
         let _ = std::fs::remove_dir_all(&made.folder);
         return Err(e);
+    }
+    for note in notes {
+        io.say(note);
     }
     open::run(ctx, hc, io, slug).inspect_err(|_| {
         io.warn(format!(

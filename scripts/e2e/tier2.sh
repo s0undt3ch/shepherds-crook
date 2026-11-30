@@ -476,11 +476,14 @@ if want S14; then
   echo "S14 a flock's brief, links and repositories, and crook edit (0029)"
   s14repo="$RUN_TMP/s14-repo"
   s14repo2="$RUN_TMP/s14-repo2"
-  mkdir -p "$s14repo/sub" "$s14repo2"
+  s14repo3="$RUN_TMP/s14-repo3"
+  mkdir -p "$s14repo/sub" "$s14repo2" "$s14repo3/sub"
   g "$s14repo" init -q
   g "$s14repo2" init -q
+  g "$s14repo3" init -q
   s14repo="$(cd "$s14repo" && pwd -P)"
   s14repo2="$(cd "$s14repo2" && pwd -P)"
+  s14repo3="$(cd "$s14repo3" && pwd -P)"
   if crook new s14 --what "brief what" --why "brief why" --link Docs https://example.invalid/docs \
     --repo "$s14repo" >/dev/null 2>&1; then ok "crook new s14 takes --what, --why, --link and --repo"; else bad "crook new s14"; fi
   wait_for 20 live_claude s14 || bad "the s14 coordinator never showed as claude in hc ls"
@@ -510,7 +513,17 @@ if want S14; then
   expect "edit --add-repo adds a second repository" crook edit s14 --add-repo "$s14repo2"
   refuse "a repository that is already there is refused" crook edit s14 --add-repo "$s14repo"
   refuse "a folder that is not a git repository is refused" crook edit s14 --add-repo "$RUN_TMP"
-  refuse "a subfolder of a repository is refused" crook edit s14 --add-repo "$s14repo/sub"
+  refuse "a subfolder of a repository that is already listed is refused as a duplicate" \
+    crook edit s14 --add-repo "$s14repo/sub"
+  out="$(crook edit s14 --add-repo "$s14repo3/sub" 2>&1)"
+  case "$out" in
+    *"stored $s14repo3 (the top of the repository holding $s14repo3/sub)"*) ok "a subfolder is stored as its repository's top, and says so" ;;
+    *) bad "edit --add-repo <subfolder> printed: $out" ;;
+  esac
+  # shellcheck disable=SC2016
+  expect "status --json lists the top, not the subfolder" s14_status --arg r "$s14repo3" --arg sub "$s14repo3/sub" \
+    '.flocks[0].repos | index($r) != null and index($sub) == null'
+  expect "the subfolder's repository is removed again" crook edit s14 --remove-repo "$s14repo3"
   refuse "no flag at all is refused" crook edit s14
   expect "status --json shows the new text, two links and two repositories" s14_status \
     '.flocks[0] | .what == "new what" and .why == "new why" and .where_it_stands == "halfway there" and (.links | length) == 2 and (.repos | length) == 2'

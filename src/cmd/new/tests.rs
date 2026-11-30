@@ -108,6 +108,38 @@ fn what_and_why_reach_the_roster_and_the_first_prompt() {
 }
 
 #[test]
+fn a_subfolder_is_stored_as_the_top_of_its_repository() {
+    let fx = Fixture::new();
+    let hc = FakeHc::new();
+    let repo = init_repo(&fx.root());
+    let sub = repo.join("pkg");
+    std::fs::create_dir(&sub).expect("mkdir");
+    let mut bufs = Buffers::default();
+    run_args(
+        &fx,
+        &hc,
+        &mut bufs,
+        &Args {
+            slug: "demo",
+            repos: vec![sub.clone()],
+            ..Args::default()
+        },
+    )
+    .expect("creates");
+    let on_disk = roster::load(&fx.flocks_root().join(format!("{FIXED_DATE}-demo"))).expect("r");
+    assert_eq!(on_disk.repos, std::slice::from_ref(&repo));
+    assert!(
+        bufs.out.text().contains(&format!(
+            "stored {} (the top of the repository holding {})",
+            repo.display(),
+            sub.display()
+        )),
+        "{}",
+        bufs.out.text()
+    );
+}
+
+#[test]
 fn a_bad_link_or_repository_leaves_no_flock_folder_and_no_launch() {
     let fx = Fixture::new();
     let hc = FakeHc::new();

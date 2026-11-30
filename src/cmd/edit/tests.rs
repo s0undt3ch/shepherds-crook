@@ -177,11 +177,64 @@ fn a_repository_stores_the_same_path_however_it_is_given() {
 }
 
 #[test]
-fn a_subfolder_of_a_repository_is_refused_naming_the_top() {
+fn a_subfolder_of_a_repository_stores_the_top_and_says_so() {
     let w = world();
     let repo = init_repo(&w.fx.root());
     let sub = repo.join("sub");
     std::fs::create_dir(&sub).expect("mkdir");
+    let (got, bufs) = edit(
+        &w,
+        &Args {
+            add_repos: vec![sub.clone()],
+            ..base()
+        },
+        "",
+    );
+    got.expect("stores the top");
+    assert_eq!(load_roster(&w.flock).repos, std::slice::from_ref(&repo));
+    let out = bufs.out.text();
+    assert!(
+        out.contains(&format!(
+            "stored {} (the top of the repository holding {})",
+            repo.display(),
+            sub.display()
+        )),
+        "{out}"
+    );
+}
+
+#[test]
+fn the_top_itself_prints_no_stored_line() {
+    let w = world();
+    let repo = init_repo(&w.fx.root());
+    let (got, bufs) = edit(
+        &w,
+        &Args {
+            add_repos: vec![repo],
+            ..base()
+        },
+        "",
+    );
+    got.expect("adds");
+    assert!(!bufs.out.text().contains("stored"), "{}", bufs.out.text());
+}
+
+#[test]
+fn a_subfolder_of_a_listed_repository_is_a_duplicate() {
+    let w = world();
+    let repo = init_repo(&w.fx.root());
+    let sub = repo.join("sub");
+    std::fs::create_dir(&sub).expect("mkdir");
+    edit(
+        &w,
+        &Args {
+            add_repos: vec![repo],
+            ..base()
+        },
+        "",
+    )
+    .0
+    .expect("adds");
     let (got, _) = edit(
         &w,
         &Args {
@@ -190,9 +243,8 @@ fn a_subfolder_of_a_repository_is_refused_naming_the_top() {
         },
         "",
     );
-    let text = message(got);
-    assert!(text.contains(&repo.display().to_string()), "{text}");
-    assert!(load_roster(&w.flock).repos.is_empty());
+    assert!(message(got).contains("already"));
+    assert_eq!(load_roster(&w.flock).repos.len(), 1);
 }
 
 #[test]

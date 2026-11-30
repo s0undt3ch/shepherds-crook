@@ -12,7 +12,7 @@ links:
 
 # File formats for the roster, briefs, results and delivery marks
 
-Amended by [0029](0029-each-flock-s-task-links-and-repositories.md) (proposed): roster version 2 adds `task`, `links` and `repos`.
+Amended by [0029](0029-each-flock-s-brief-links-and-repositories.md) (proposed): roster version 2 adds `what`, `why`, `where_it_stands`, `links` and `repos`.
 
 ## Context and problem statement
 

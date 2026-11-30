@@ -250,10 +250,14 @@ fn canonical(path: &Path) -> Result<PathBuf, Error> {
 pub fn resolve_repo(ctx: &Ctx, path: &Path) -> Result<PathBuf, Error> {
     let given = expand_home(ctx, path)?;
     let top = git::toplevel(ctx.runner, &given).map_err(|e| match e {
-        Error::Git { message, .. } => Error::Flock(format!(
-            "{} is not inside a git repository: {message}",
-            given.display()
-        )),
+        Error::Git { message, .. } => Error::Flock(if message.contains("not a git repository") {
+            format!("{} is not inside a git repository", given.display())
+        } else {
+            format!(
+                "{} is not inside a git repository: {message}",
+                given.display()
+            )
+        }),
         other => other,
     })?;
     let top = canonical(&top)?;

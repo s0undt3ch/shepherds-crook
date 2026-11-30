@@ -203,12 +203,15 @@ fn a_folder_outside_git_is_refused() {
     let (got, _) = edit(
         &w,
         &Args {
-            add_repos: vec![plain],
+            add_repos: vec![plain.clone()],
             ..base()
         },
         "",
     );
-    assert!(message(got).contains("not inside a git repository"));
+    assert_eq!(
+        message(got),
+        format!("{} is not inside a git repository", plain.display())
+    );
 }
 
 #[test]

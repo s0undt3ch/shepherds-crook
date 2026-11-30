@@ -137,8 +137,9 @@ fn the_list_helper_prints_one_candidate_per_line_and_never_fails() {
     assert_eq!(bufs.out.text(), "");
 }
 
-const EXPECTED: [&str; 13] = [
+const EXPECTED: [&str; 14] = [
     "new",
+    "edit",
     "open",
     "close",
     "spawn",

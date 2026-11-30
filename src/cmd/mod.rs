@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::cli::Command;
 use crate::config::{self, Config};
-use crate::files::roster::{Child, Roster, State};
+use crate::files::roster::{Child, Link, Roster, State};
 use crate::flock::{self, Flock};
 use crate::git::{self, Removal, Worktree};
 use crate::hc::client::HcClient;
@@ -17,6 +17,7 @@ use crate::{Ctx, Error, install, launch, names, paths};
 pub mod close;
 pub mod completion;
 pub mod doctor;
+pub mod edit;
 pub mod new;
 pub mod open;
 pub mod read;
@@ -69,6 +70,40 @@ pub fn dispatch_with(command: &Command, ctx: &Ctx, hc: &dyn Hc, io: &mut Io) -> 
         Command::New { slug, task } => new::run(ctx, hc, io, slug, task.as_deref()),
         Command::Open { slug } => open::run(ctx, hc, io, &flock::slug_for(ctx.env, slug)?, None),
         Command::Close { slug } => close::run(ctx, hc, io, &flock::slug_for(ctx.env, slug)?),
+        Command::Edit {
+            slug,
+            what,
+            why,
+            where_it_stands,
+            add_link,
+            remove_link,
+            add_repo,
+            remove_repo,
+        } => edit::run(
+            ctx,
+            hc,
+            io,
+            &mut std::io::stdin().lock(),
+            &edit::Args {
+                slug: &flock::slug_for(ctx.env, slug)?,
+                what: what.as_deref(),
+                why: why.as_deref(),
+                where_it_stands: where_it_stands.as_deref(),
+                add_links: add_link
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|pair| Link {
+                        label: pair[0].clone(),
+                        url: pair[1].clone(),
+                    })
+                    .collect(),
+                remove_links: remove_link.clone(),
+                add_repos: add_repo.clone(),
+                remove_repos: remove_repo.clone(),
+            },
+        )
+        .map(drop),
         Command::Spawn {
             role,
             child,

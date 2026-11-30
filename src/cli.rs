@@ -30,6 +30,32 @@ pub enum Command {
     Open { slug: String },
     /// Mark a flock closed
     Close { slug: String },
+    /// Change a flock's brief, links and repositories
+    Edit {
+        /// The flock's slug or folder name
+        slug: String,
+        /// What the flock is for; `-` reads stdin, `""` clears it
+        #[arg(long)]
+        what: Option<String>,
+        /// Why it matters; `-` reads stdin, `""` clears it
+        #[arg(long)]
+        why: Option<String>,
+        /// Where it stands; `-` reads stdin, `""` clears it
+        #[arg(long)]
+        where_it_stands: Option<String>,
+        /// Add a link; repeatable. Takes the label, then the URL
+        #[arg(long, num_args = 2, value_names = ["LABEL", "URL"], allow_hyphen_values = true)]
+        add_link: Vec<String>,
+        /// Remove the link with this URL; repeatable
+        #[arg(long)]
+        remove_link: Vec<String>,
+        /// Add a repository (any folder in it); repeatable
+        #[arg(long)]
+        add_repo: Vec<PathBuf>,
+        /// Remove a repository; repeatable
+        #[arg(long)]
+        remove_repo: Vec<PathBuf>,
+    },
     /// Start a child session
     Spawn {
         role: String,
@@ -139,6 +165,7 @@ impl Command {
             Command::New { .. } => "new",
             Command::Open { .. } => "open",
             Command::Close { .. } => "close",
+            Command::Edit { .. } => "edit",
             Command::Spawn { .. } => "spawn",
             Command::Stop { .. } => "stop",
             Command::Send { .. } => "send",

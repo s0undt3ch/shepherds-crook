@@ -117,3 +117,50 @@ fn only_doctor_and_setup_leave_the_current_link_alone() {
         assert_eq!(parse(args).refreshes_link(), refreshes, "{args:?}");
     }
 }
+
+#[test]
+fn edit_takes_text_flags_and_repeatable_pairs() {
+    let Command::Edit {
+        slug,
+        what,
+        where_it_stands,
+        add_link,
+        remove_link,
+        add_repo,
+        ..
+    } = parse(&[
+        "edit",
+        "demo",
+        "--what",
+        "-",
+        "--where-it-stands",
+        "",
+        "--add-link",
+        "-x",
+        "https://a.example",
+        "--add-link",
+        "Docs",
+        "-https://b.example",
+        "--remove-link",
+        "https://c.example",
+        "--add-repo",
+        "~/r",
+    ])
+    else {
+        panic!("not edit");
+    };
+    assert_eq!(slug, "demo");
+    assert_eq!(what.as_deref(), Some("-"));
+    assert_eq!(where_it_stands.as_deref(), Some(""));
+    assert_eq!(
+        add_link,
+        ["-x", "https://a.example", "Docs", "-https://b.example"]
+    );
+    assert_eq!(remove_link, ["https://c.example"]);
+    assert_eq!(add_repo, [std::path::PathBuf::from("~/r")]);
+}
+
+#[test]
+fn an_add_link_with_one_value_is_a_usage_error() {
+    assert!(Cli::try_parse_from(["crook", "edit", "demo", "--add-link", "only"]).is_err());
+}

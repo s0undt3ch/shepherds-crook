@@ -72,6 +72,7 @@ fn help_lists_exactly_the_planned_commands() {
         "new",
         "open",
         "close",
+        "edit",
         "spawn",
         "stop",
         "send",

@@ -102,7 +102,7 @@ _crook() {
     words="$(crook completion list slugs 2>/dev/null)"
   elif [ "$prev" != "--model" ] && [ "$prev" != "--repo" ] && [ "$prev" != "--task" ]; then
     case "$sub" in
-      open | close | status) words="$(crook completion list slugs 2>/dev/null)" ;;
+      open | close | status | edit) words="$(crook completion list slugs 2>/dev/null)" ;;
       stop | resume | send | read)
         if [ -n "$flock" ]; then
           words="$(crook completion list children --flock "$flock" 2>/dev/null)"
@@ -144,7 +144,7 @@ _crook() {
     --model | --repo | --task) return ;;
   esac
   case $sub in
-    open | close | status)
+    open | close | status | edit)
       candidates=(${(f)"$(crook completion list slugs 2>/dev/null)"})
       ;;
     stop | resume | send | read)
@@ -182,7 +182,7 @@ function __crook_children
 end
 complete -c crook -f
 complete -c crook -n '__fish_use_subcommand' -a '@COMMANDS@'
-complete -c crook -n '__fish_seen_subcommand_from open close status' -a '(crook completion list slugs 2>/dev/null)'
+complete -c crook -n '__fish_seen_subcommand_from open close status edit' -a '(crook completion list slugs 2>/dev/null)'
 complete -c crook -n '__fish_seen_subcommand_from stop resume send read' -a '(__crook_children)'
 complete -c crook -l flock -x -a '(crook completion list slugs 2>/dev/null)'
 complete -c crook -n '__fish_seen_subcommand_from completion; and not __fish_seen_subcommand_from print' -a 'print'

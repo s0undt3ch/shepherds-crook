@@ -135,17 +135,21 @@ A flock's brief has three parts:
 
 ### Asking Herdr
 
-Two small additions to herdr-app would let crook offer these actions where the maintainer looks for them, with no
-fork:
+Two additions to herdr-app would put these where the maintainer looks for them, with no fork. Both are open
+requests already, and crook adds its case to them:
 
-- Palette entries that pass props to the mod they open, so one mod can offer several palette commands.
-- Menu entries in `mod.json`, shaped like `palette` entries and named for a menu (`space`, `tab`, `pane`), with
-  the right-clicked target added to what the mod receives.
-- A way for a mod to add its own view to the right panel, with a button next to Files and Changes, for example by
-  letting `workspace.panels` name a mod. The Flock window then moves there.
+- **Menu entries from mods**
+  ([herdr-app#1596](https://github.com/herdrdev/herdr-app/issues/1596)): a `"menus"` list in `mod.json`, shaped
+  like `"palette"`, with the right-clicked space passed to the mod it opens. Passing props through `mod.open`
+  ([herdr-app#164](https://github.com/herdrdev/herdr-app/issues/164)) is one way to do that, and would also let
+  separate palette entries open the dialog on different views. The Flocks dialog's space actions then move to the
+  space menu.
+- **A panel button from mods** ([herdr-app#246](https://github.com/herdrdev/herdr-app/issues/246)): a mod declares
+  a button in `mod.json`, and Herdr's own tab bar and `main` layout show it in the right panel next to Files and
+  Changes. The Flock window then moves there.
 
-crook asks for these upstream once the maintainer approves the request's text. Until Herdr ships them, the palette,
-the dialog and the Flock window above are the only entry points.
+The maintainer posts crook's comments on these issues. Until Herdr ships them, the palette, the dialog and the Flock
+window above are the only entry points.
 
 ### Consequences
 
@@ -161,7 +165,7 @@ the dialog and the Flock window above are the only entry points.
 - Bad, because reaching a flock or its properties takes a key and a choice instead of a click, and right-click on
   a space offers no crook items until Herdr adds menu entries.
 - Bad, because the Flock window floats over the terminals instead of sitting in a column, until Herdr lets a mod
-  into the right panel.
+  into the right panel (herdr-app#246).
 - Bad, because it adds a command and a roster version for crook to maintain.
 - Bad, because a nudge typed into the coordinator's pane lands in the middle of whatever the maintainer is typing
   there. Not checked yet.

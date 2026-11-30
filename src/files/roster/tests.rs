@@ -56,14 +56,17 @@ fn the_example_round_trips() {
     let dir = flock_dir();
     write_raw(dir.path(), EXAMPLE);
     let roster = load(dir.path()).expect("loads");
-    assert_eq!(roster.version, 1);
+    assert_eq!(roster.version, 2);
     assert!(roster.coordinator.started);
     assert_eq!(roster.children[0].repo.as_deref(), Some(Path::new("/r")));
-    let again = serde_json::to_value(&roster).expect("json");
-    assert_eq!(
-        again,
-        serde_json::from_str::<serde_json::Value>(EXAMPLE).expect("json")
-    );
+    let mut expected = serde_json::from_str::<serde_json::Value>(EXAMPLE).expect("json");
+    expected["version"] = json!(2);
+    for key in ["what", "why", "where_it_stands"] {
+        expected[key] = json!(null);
+    }
+    expected["links"] = json!([]);
+    expected["repos"] = json!([]);
+    assert_eq!(serde_json::to_value(&roster).expect("json"), expected);
 }
 
 #[test]
@@ -85,11 +88,11 @@ fn an_unknown_version_is_an_error_naming_the_file() {
     let dir = flock_dir();
     write_raw(
         dir.path(),
-        &EXAMPLE.replace("\"version\": 1", "\"version\": 2"),
+        &EXAMPLE.replace("\"version\": 1", "\"version\": 3"),
     );
     let msg = load(dir.path()).expect_err("fails").to_string();
     assert!(
-        msg.contains("roster.json") && msg.contains("version 2"),
+        msg.contains("roster.json") && msg.contains("version 3"),
         "{msg}"
     );
 }
@@ -312,4 +315,180 @@ fn mark_all_done_closes_the_coordinator_and_every_child() {
     let roster = load(dir.path()).expect("loads");
     assert_eq!(roster.coordinator.state, State::Done);
     assert!(roster.children.iter().all(|c| c.state == State::Done));
+}
+
+fn link(label: &str, url: &str) -> Link {
+    Link {
+        label: label.to_string(),
+        url: url.to_string(),
+    }
+}
+
+fn v2(extra: &str) -> String {
+    EXAMPLE.replace("\"version\": 1,", &format!("\"version\": 2, {extra}"))
+}
+
+#[test]
+fn a_version_1_file_has_no_brief_and_saves_as_version_2() {
+    let dir = flock_dir();
+    write_raw(dir.path(), EXAMPLE);
+    let roster = load(dir.path()).expect("loads");
+    assert_eq!(
+        (roster.what, roster.why, roster.where_it_stands),
+        (None, None, None)
+    );
+    assert!(roster.links.is_empty() && roster.repos.is_empty());
+    set_child_started(dir.path(), "fix-bug", false).expect("writes");
+    let text = std::fs::read_to_string(dir.path().join("roster.json")).expect("reads");
+    let value: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(value["version"], json!(2));
+}
+
+#[test]
+fn a_version_1_file_with_brief_fields_is_refused() {
+    let dir = flock_dir();
+    write_raw(
+        dir.path(),
+        &EXAMPLE.replace("\"children\"", "\"what\": \"x\", \"children\""),
+    );
+    let msg = load(dir.path()).expect_err("fails").to_string();
+    assert!(msg.contains("`what`") && msg.contains("version 2"), "{msg}");
+}
+
+#[test]
+fn a_version_3_file_is_refused() {
+    let dir = flock_dir();
+    write_raw(
+        dir.path(),
+        &v2("").replace("\"version\": 2", "\"version\": 3"),
+    );
+    let msg = load(dir.path()).expect_err("fails").to_string();
+    assert!(
+        msg.contains("version 3") && msg.contains("versions 1 and 2"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn a_version_2_file_round_trips_its_brief() {
+    let dir = flock_dir();
+    write_raw(
+        dir.path(),
+        &v2(r#""what": "w", "why": "y", "where_it_stands": "s",
+            "links": [{"label": "PR", "url": "https://x.test/1"}], "repos": ["/r"],"#),
+    );
+    let roster = load(dir.path()).expect("loads");
+    assert_eq!(roster.what.as_deref(), Some("w"));
+    assert_eq!(roster.where_it_stands.as_deref(), Some("s"));
+    assert_eq!(roster.links[0].url, "https://x.test/1");
+    assert_eq!(roster.repos, vec![PathBuf::from("/r")]);
+}
+
+#[test]
+fn bad_links_and_repos_are_refused_on_load() {
+    let cases = [
+        r#""links": [{"label": "  ", "url": "https://x.test"}],"#,
+        r#""links": [{"label": "a", "url": "ftp://x.test"}],"#,
+        r#""links": [{"label": "a", "url": "https://x.test"}, {"label": "b", "url": "https://x.test"}],"#,
+        r#""links": [{"label": "a", "url": "https://x.test", "extra": 1}],"#,
+        r#""repos": ["rel/path"],"#,
+        r#""repos": ["/r", "/r"],"#,
+    ];
+    for extra in cases {
+        let dir = flock_dir();
+        write_raw(dir.path(), &v2(extra));
+        assert!(load(dir.path()).is_err(), "{extra}");
+    }
+}
+
+#[test]
+fn bad_links_and_repos_are_refused_before_a_write_and_leave_the_file_alone() {
+    let dir = flock_dir();
+    seeded(dir.path());
+    let before = std::fs::read(dir.path().join("roster.json")).expect("reads");
+    let mutations: [fn(&mut Roster); 5] = [
+        |r| r.links = vec![link("", "https://x.test")],
+        |r| r.links = vec![link("a", "ftp://x.test")],
+        |r| r.links = vec![link("a", "https://x.test"), link("b", "https://x.test")],
+        |r| r.repos = vec![PathBuf::from("rel")],
+        |r| r.repos = vec![PathBuf::from("/r"), PathBuf::from("/r")],
+    ];
+    for mutate in mutations {
+        let err = modify(dir.path(), |r| {
+            mutate(r);
+            Ok(())
+        });
+        assert!(err.is_err());
+        let mut fresh = Roster::new("demo", "sid", Path::new("/f"));
+        mutate(&mut fresh);
+        let other = flock_dir();
+        assert!(create(other.path(), &fresh).is_err());
+    }
+    assert_eq!(
+        std::fs::read(dir.path().join("roster.json")).expect("reads"),
+        before
+    );
+}
+
+#[test]
+fn validate_link_names_the_problem() {
+    let ok = Link {
+        label: "PR".into(),
+        url: "http://x.test".into(),
+    };
+    assert!(validate_link(&ok).is_ok());
+    let blank = Link {
+        label: " ".into(),
+        ..ok.clone()
+    };
+    assert!(
+        validate_link(&blank)
+            .expect_err("blank")
+            .to_string()
+            .contains("label")
+    );
+    let ftp = Link {
+        url: "ftp://x.test".into(),
+        ..ok
+    };
+    assert!(
+        validate_link(&ftp)
+            .expect_err("ftp")
+            .to_string()
+            .contains("http")
+    );
+}
+
+#[test]
+fn empty_brief_text_is_stored_as_null_on_load_and_on_write() {
+    let dir = flock_dir();
+    write_raw(
+        dir.path(),
+        &v2(r#""what": "", "why": "  ", "where_it_stands": "s","#),
+    );
+    let roster = load(dir.path()).expect("loads");
+    assert_eq!(
+        (roster.what.as_deref(), roster.why.as_deref()),
+        (None, None)
+    );
+    assert_eq!(roster.where_it_stands.as_deref(), Some("s"));
+
+    modify(dir.path(), |r| {
+        r.where_it_stands = Some(String::new());
+        r.what = Some("w".to_string());
+        Ok(())
+    })
+    .expect("writes");
+    let text = std::fs::read_to_string(dir.path().join("roster.json")).expect("reads");
+    let value: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(value["where_it_stands"], json!(null));
+    assert_eq!(value["what"], json!("w"));
+
+    let other = flock_dir();
+    let mut fresh = Roster::new("demo", "sid", Path::new("/f"));
+    fresh.why = Some(String::new());
+    create(other.path(), &fresh).expect("creates");
+    assert_eq!(load(other.path()).expect("loads").why, None);
+    let text = std::fs::read_to_string(other.path().join("roster.json")).expect("reads");
+    assert!(text.contains("\"why\": null"), "{text}");
 }

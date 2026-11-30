@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "crook roster.json",
-  "description": "A flock's roster (ADR 0024). Written only by crook; the mod reads it through `crook status --json`.",
+  "description": "A flock's roster (ADR 0024, 0029). Written only by crook; the mod reads it through `crook status --json`. Version 1 has no brief, links or repos.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -13,7 +13,10 @@
   "properties": {
     "version": {
       "type": "integer",
-      "const": 1
+      "enum": [
+        1,
+        2
+      ]
     },
     "flock": {
       "$ref": "#/$defs/slug"
@@ -102,6 +105,54 @@
           }
         }
       }
+    },
+    "what": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "\\S"
+    },
+    "why": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "\\S"
+    },
+    "where_it_stands": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "\\S"
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "url"
+        ],
+        "properties": {
+          "label": {
+            "$ref": "#/$defs/nonblank"
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^https?://"
+          }
+        }
+      }
+    },
+    "repos": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^/"
+      }
     }
   },
   "$defs": {
@@ -127,6 +178,44 @@
     "nonblank": {
       "type": "string",
       "pattern": "\\S"
+    }
+  },
+  "if": {
+    "properties": {
+      "version": {
+        "const": 1
+      }
+    }
+  },
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "what"
+          ]
+        },
+        {
+          "required": [
+            "why"
+          ]
+        },
+        {
+          "required": [
+            "where_it_stands"
+          ]
+        },
+        {
+          "required": [
+            "links"
+          ]
+        },
+        {
+          "required": [
+            "repos"
+          ]
+        }
+      ]
     }
   }
 }

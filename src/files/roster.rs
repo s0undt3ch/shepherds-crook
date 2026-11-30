@@ -12,7 +12,10 @@ use crate::{Error, names};
 mod tests;
 
 pub const FILE: &str = "roster.json";
-pub const VERSION: u32 = 1;
+/// Version 1 has no brief, links or repositories; this crook reads both and writes only 2 (ADR 0029).
+pub const VERSION: u32 = 2;
+const OLDEST_VERSION: u32 = 1;
+const BRIEF_KEYS: [&str; 5] = ["what", "why", "where_it_stands", "links", "repos"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -51,6 +54,29 @@ pub struct Child {
     pub started: bool,
 }
 
+/// A reference the maintainer keeps with a flock (ADR 0029).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Link {
+    pub label: String,
+    pub url: String,
+}
+
+/// The one rule for a link, shared by the roster check and by commands that validate before creating
+/// anything: a label that is not blank, and an `http://` or `https://` URL.
+pub fn validate_link(link: &Link) -> Result<(), Error> {
+    if blank(&link.label) {
+        return Err(Error::Flock("a link needs a label".to_string()));
+    }
+    if !(link.url.starts_with("http://") || link.url.starts_with("https://")) {
+        return Err(Error::Flock(format!(
+            "link {:?}: the URL {:?} must start with http:// or https://",
+            link.label, link.url
+        )));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Roster {
@@ -58,6 +84,16 @@ pub struct Roster {
     pub flock: String,
     pub coordinator: Coordinator,
     pub children: Vec<Child>,
+    #[serde(default)]
+    pub what: Option<String>,
+    #[serde(default)]
+    pub why: Option<String>,
+    #[serde(default)]
+    pub where_it_stands: Option<String>,
+    #[serde(default)]
+    pub links: Vec<Link>,
+    #[serde(default)]
+    pub repos: Vec<PathBuf>,
 }
 
 impl Roster {
@@ -73,6 +109,11 @@ impl Roster {
                 started: false,
             },
             children: Vec::new(),
+            what: None,
+            why: None,
+            where_it_stands: None,
+            links: Vec::new(),
+            repos: Vec::new(),
         }
     }
 }
@@ -97,6 +138,20 @@ fn brief_ok(brief: &str) -> bool {
     brief
         .strip_prefix("briefs/")
         .is_some_and(|seg| !seg.is_empty() && !seg.contains('/') && seg != "." && seg != "..")
+}
+
+/// Empty brief text is stored as null. Runs on load and before every write, so a reader never sees
+/// `Some("")`.
+fn normalise(roster: &mut Roster) {
+    for text in [
+        &mut roster.what,
+        &mut roster.why,
+        &mut roster.where_it_stands,
+    ] {
+        if text.as_deref().is_some_and(blank) {
+            *text = None;
+        }
+    }
 }
 
 /// Everything `schema/roster.schema.json` demands beyond the shape serde already enforces. Runs on
@@ -133,6 +188,23 @@ fn check(folder: &Path, roster: &Roster) -> Result<(), Error> {
             ));
         }
     }
+    for (i, link) in roster.links.iter().enumerate() {
+        validate_link(link).map_err(|e| err(folder, e.to_string()))?;
+        if roster.links[..i].iter().any(|l| l.url == link.url) {
+            return bad(format!("the link URL {:?} appears twice", link.url));
+        }
+    }
+    for (i, repo) in roster.repos.iter().enumerate() {
+        if !repo.is_absolute() {
+            return bad(format!(
+                "repository {} is not an absolute path",
+                repo.display()
+            ));
+        }
+        if roster.repos[..i].contains(repo) {
+            return bad(format!("repository {} appears twice", repo.display()));
+        }
+    }
     Ok(())
 }
 
@@ -154,17 +226,30 @@ pub fn load(folder: &Path) -> Result<Roster, Error> {
         })
     });
     match version {
-        Some(v) if v == u64::from(VERSION) => {}
+        Some(v) if v == u64::from(OLDEST_VERSION) || v == u64::from(VERSION) => {
+            if v == u64::from(OLDEST_VERSION)
+                && let Some(key) = BRIEF_KEYS.iter().find(|k| value.get(**k).is_some())
+            {
+                return Err(err(
+                    folder,
+                    format!("`{key}` needs roster version {VERSION}, this file is version 1"),
+                ));
+            }
+        }
         Some(v) => {
             return Err(err(
                 folder,
-                format!("unsupported roster version {v}, this crook reads version {VERSION}"),
+                format!(
+                    "unsupported roster version {v}, this crook reads versions {OLDEST_VERSION} and {VERSION}"
+                ),
             ));
         }
         None => return Err(err(folder, "missing or malformed `version`")),
     }
     value["version"] = serde_json::json!(VERSION);
-    let roster: Roster = serde_json::from_value(value).map_err(|e| err(folder, e.to_string()))?;
+    let mut roster: Roster =
+        serde_json::from_value(value).map_err(|e| err(folder, e.to_string()))?;
+    normalise(&mut roster);
     check(folder, &roster)?;
     Ok(roster)
 }
@@ -175,8 +260,10 @@ pub fn create(folder: &Path, roster: &Roster) -> Result<(), Error> {
         if path(folder).exists() {
             return Err(err(folder, "the roster already exists"));
         }
-        check(folder, roster)?;
-        write_json_atomic(&path(folder), roster)
+        let mut roster = roster.clone();
+        normalise(&mut roster);
+        check(folder, &roster)?;
+        write_json_atomic(&path(folder), &roster)
     })
 }
 
@@ -184,6 +271,7 @@ fn modify<R>(folder: &Path, f: impl FnOnce(&mut Roster) -> Result<R, Error>) -> 
     with_flock_lock(folder, || {
         let mut roster = load(folder)?;
         let out = f(&mut roster)?;
+        normalise(&mut roster);
         check(folder, &roster)?;
         write_json_atomic(&path(folder), &roster)?;
         Ok(out)

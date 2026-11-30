@@ -78,6 +78,8 @@ fn a_roster_written_by_each_operation_validates() {
 
     roster::set_child_state(folder, "a", State::Done).expect("state");
     assert_roster_file_valid(folder);
+    let text = std::fs::read_to_string(folder.join("roster.json")).expect("reads");
+    assert!(text.contains("\"version\": 2"), "{text}");
 
     roster::set_child_model(folder, "a", "opus").expect("model");
     assert_roster_file_valid(folder);
@@ -168,10 +170,66 @@ fn every_field_is_required() {
 }
 
 #[test]
-fn a_version_other_than_one_fails() {
+fn a_version_other_than_one_or_two_fails() {
+    for bad in [0, 3] {
+        let mut v = example();
+        v["version"] = json!(bad);
+        assert!(!roster_errors(&v).is_empty(), "{bad}");
+    }
     let mut v = example();
     v["version"] = json!(2);
+    assert_eq!(roster_errors(&v), Vec::<String>::new());
+}
+
+fn example_v2() -> Value {
+    let mut v = example();
+    v["version"] = json!(2);
+    v["what"] = json!("w");
+    v["why"] = Value::Null;
+    v["where_it_stands"] = json!("s");
+    v["links"] = json!([{"label": "PR", "url": "https://x.test/1"}]);
+    v["repos"] = json!(["/r"]);
+    v
+}
+
+#[test]
+fn a_version_2_brief_validates() {
+    assert_eq!(roster_errors(&example_v2()), Vec::<String>::new());
+}
+
+#[test]
+fn version_1_may_not_carry_brief_fields() {
+    let mut v = example();
+    v["what"] = json!("w");
     assert!(!roster_errors(&v).is_empty());
+}
+
+#[test]
+fn bad_brief_fields_fail() {
+    let cases: Vec<(&str, Value)> = vec![
+        (
+            "blank label",
+            json!({"links": [{"label": " ", "url": "https://x.test"}]}),
+        ),
+        (
+            "ftp url",
+            json!({"links": [{"label": "a", "url": "ftp://x.test"}]}),
+        ),
+        (
+            "link extra",
+            json!({"links": [{"label": "a", "url": "https://x.test", "x": 1}]}),
+        ),
+        ("relative repo", json!({"repos": ["r"]})),
+        ("empty what", json!({"what": ""})),
+        ("number what", json!({"what": 1})),
+    ];
+    for (label, patch) in cases {
+        let mut v = example_v2();
+        for (k, val) in patch.as_object().expect("object") {
+            v[k] = val.clone();
+        }
+        assert!(!roster_errors(&v).is_empty(), "{label}");
+    }
 }
 
 #[test]
@@ -213,6 +271,7 @@ fn mutated(f: impl FnOnce(&mut Value)) -> Value {
 fn the_loader_and_the_schema_agree_on_good_rosters() {
     assert_agree("example", &example(), true);
     assert_agree("version 1.0", &mutated(|v| v["version"] = json!(1.0)), true);
+    assert_agree("version 2 brief", &example_v2(), true);
     assert_agree("no children", &mutated(|v| v["children"] = json!([])), true);
     assert_agree(
         "null repo and branch",
@@ -227,7 +286,22 @@ fn the_loader_and_the_schema_agree_on_good_rosters() {
 #[test]
 fn the_loader_and_the_schema_agree_on_bad_rosters() {
     let cases: Vec<(&str, Value)> = vec![
-        ("version 2", mutated(|v| v["version"] = json!(2))),
+        ("version 3", mutated(|v| v["version"] = json!(3))),
+        ("version 1 with brief", mutated(|v| v["what"] = json!("w"))),
+        (
+            "ftp link",
+            mutated(|v| {
+                v["version"] = json!(2);
+                v["links"] = json!([{"label": "a", "url": "ftp://x.test"}]);
+            }),
+        ),
+        (
+            "relative repo",
+            mutated(|v| {
+                v["version"] = json!(2);
+                v["repos"] = json!(["r"]);
+            }),
+        ),
         ("version 1.5", mutated(|v| v["version"] = json!(1.5))),
         ("version string", mutated(|v| v["version"] = json!("1"))),
         ("flock upper case", mutated(|v| v["flock"] = json!("Demo"))),

@@ -43,8 +43,9 @@ that decision. The mod plan's non-goals ("no flock panel") follow it.
 - Only crook writes `roster.json` ([0020](0020-mechanical-steps-run-through-crook.md)). The mod runs crook
   commands and nothing else.
 - herdr-app's own sidebars stay unforked (0021).
-- This repository holds every part of crook: the binary, the plugin, the mods and the layout. Each crook release
-  ships them together, and `crook setup` installs them ([0019](0019-ship-crook-as-a-binary.md)).
+- This repository holds every part of crook: the binary, the plugin, the mods and the panel's place in the layout.
+  Each crook release ships them together, and `crook setup` installs them ([0019](0019-ship-crook-as-a-binary.md)).
+- The maintainer's sidebar keeps whatever Herdr adds to `main`.
 
 ## Considered options
 
@@ -65,11 +66,16 @@ that shows paused flocks beside Spaces and Agents and works with Herdr's read-on
 - **Click** a flock to switch to its space. A flock with no live coordinator is opened first, with `crook open`.
 - **Right-click** a flock for a menu: Properties…, and Close flock….
 - A mod with `"place": "left"` did not dock into the stock `main` layout, live or after a restart (spike 29).
-  crook therefore ships its own layout, `crook`: Herdr's `main` with the panel's block above Spaces, kept in this
-  repository next to the mods. `crook setup` installs it with the mods, and adds a `layout:crook` key that opens
-  the dialog. The maintainer switches to it once. `main` itself is never changed.
-- The layout is versioned with crook, not with Herdr. A crook release carries the layout that release was tested
-  with. When Herdr changes `main` in a way that matters, the change reaches the `crook` layout in a crook release.
+  `crook setup` therefore builds a layout `crook` on top of Herdr's: it clones the installed `main`
+  (`layout.clone`) and adds the panel's block, which ships with crook, as the first child of `main`'s
+  `sidebar-lists` group, above Spaces. It also adds a `layout:crook` key that opens the dialog. The maintainer
+  switches to the layout once. `main` itself is never changed.
+- Setup rebuilds the layout on every run, from the `main` installed at that moment. If `main` has no
+  `sidebar-lists` group, setup stops with an error that names it, and leaves the old `crook` layout in place.
+- Setup records the herdr-app version it built against, from `herdr-app --version`. Herdr replaces `main` on every
+  start, so after a Herdr upgrade the `crook` layout is one setup behind. crook notices: when the recorded version
+  differs from the running one, `crook doctor` reports it, and `crook status --json` says so, so the panel shows a
+  line asking the maintainer to run `crook setup`.
 
 ### Properties
 
@@ -111,8 +117,12 @@ that shows paused flocks beside Spaces and Agents and works with Herdr's read-on
 - Good, because the task, links and repositories survive `/clear`, compaction and resume, as roster data and
   through the hook.
 - Good, because a repository becomes a name in conversation instead of a path the maintainer types.
-- Good, because the layout, the mods and the binary come from one release, so they always match each other.
-- Bad, because it adds a second mod, a layout, a command and a roster version for crook to maintain.
+- Good, because the `crook` layout keeps Herdr's own changes to `main`, and crook's part of it comes from the same
+  release as the mods and the binary.
+- Bad, because after a Herdr upgrade the `crook` layout stays one `crook setup` behind, until the maintainer runs
+  setup when the panel asks.
+- Bad, because a Herdr release that renames or drops `sidebar-lists` stops setup until a crook release follows it.
+- Bad, because it adds a second mod, a layout builder, a command and a roster version for crook to maintain.
 - Bad, because a nudge typed into the coordinator's pane lands in the middle of whatever the maintainer is typing
   there. Not checked yet.
 - Bad, because the coordinator needs read access outside its folders to find a repository on disk. Under `default`
@@ -124,8 +134,10 @@ that shows paused flocks beside Spaces and Agents and works with Herdr's read-on
   rendered in a `main` clone, and `herdr-app check` passed it.
 - Unit tests: the roster's version 2 fields, reading version 1, `crook edit` refusing a non-repository and an
   unknown flock, and the hook's context listing the three properties.
-- Tier 2 e2e: `crook setup` installs both mods and the `crook` layout, and `herdr-app check` passes them. A click
-  switches to the flock, a right-click opens Properties, and an edit reaches `crook status --json`.
+- Tier 2 e2e: `crook setup` installs both mods and builds the `crook` layout from `main`, and `herdr-app check`
+  passes them. A recorded herdr-app version that differs from the running one makes `crook doctor` and `crook
+  status --json` ask for setup. A click switches to the flock, a right-click opens Properties, and an edit reaches
+  `crook status --json`.
 - Tier 3 e2e: an edit while the coordinator is live delivers the nudge. A coordinator asked to work in a listed
   repository spawns a child with that `--repo`.
 - To check before building: what the nudge does while the maintainer is typing in the coordinator's pane.

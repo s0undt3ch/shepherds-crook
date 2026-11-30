@@ -18,7 +18,7 @@ Amended by [0027](0027-the-coordinator-calls-crook-by-a-literal-path.md): the co
 literal path `crook open` resolves from the shim, not by the shim form; hooks and the mod keep the shim form.
 
 Amended by [0029](0029-a-flocks-panel-and-each-flock-s-task-links-and-repositories.md) (proposed): the install also
-carries a second mod, `crook-flocks`, and a herdr-app layout, `crook`; `crook setup` installs all three.
+carries a second mod, `crook-flocks`, and `crook setup` builds a `crook` layout on top of Herdr's `main`.
 
 ## Context and problem statement
 

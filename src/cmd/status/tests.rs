@@ -388,6 +388,18 @@ fn set_brief(flock: &Flock) {
 fn a_version_1_flock_reports_nulls_and_empty_lists() {
     let fx = Fixture::new();
     let flock = make_flock(&fx, "demo");
+    let v1 = json!({
+        "version": 1,
+        "flock": "demo",
+        "coordinator": {
+            "session_id": crate::testutil::COORD_SID,
+            "folder": flock.folder.display().to_string(),
+            "state": "active",
+            "started": false
+        },
+        "children": []
+    });
+    std::fs::write(roster::path(&flock.folder), v1.to_string()).expect("v1 roster");
     let hc = FakeHc::new();
     let (out, bufs) = status_of(&fx, &hc, Some("demo"), true);
     out.expect("runs");
@@ -399,7 +411,6 @@ fn a_version_1_flock_reports_nulls_and_empty_lists() {
     }
     assert_eq!(f["links"], json!([]));
     assert_eq!(f["repos"], json!([]));
-    drop(flock);
 }
 
 #[test]

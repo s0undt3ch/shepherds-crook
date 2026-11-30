@@ -102,6 +102,7 @@ export default class Flocks extends View {
     this.spaceFolder = null; // the folder of the space the dialog opened over, offered to New and Add
     this.pickSel = 0;
     this.routed = false; // the first status answer picks the opening view, once
+    this.openSlug = props()?.view === "properties" ? props().slug ?? null : null; // asked for by the Flock window
     // Read now: later the focus may have moved (spike 30).
     const at = focused();
     this.spaceId = at?.space ?? null;
@@ -190,7 +191,6 @@ export default class Flocks extends View {
 
   showFlockWindow() {
     openOverlay({ mod: "crook", kind: "window", key: "crook-flock", keep: true, props: { view: "window" } });
-    this.dismiss();
   }
 
   // After the first status answer: a flock's space opens its Properties, another space with a folder offers the
@@ -198,7 +198,13 @@ export default class Flocks extends View {
   route(cx) {
     if (this.routed) return;
     this.routed = true;
-    if (this.view !== "list" || this.busy || !this.spaceId) return;
+    if (this.view !== "list" || this.busy) return;
+    if (this.openSlug) {
+      const asked = (this.flocks ?? []).find((f) => f.slug === this.openSlug && f.state === "active");
+      if (asked) this.openProperties(asked, cx);
+      return;
+    }
+    if (!this.spaceId) return;
     const flock = flockForSpace(this.spaceId, this.flocks);
     if (flock) this.openProperties(flock, cx);
     else if (this.spaceFolder) this.show("space", cx);
@@ -847,6 +853,11 @@ export default class Flocks extends View {
       .child(
         h_flex().items_center().gap(8)
           .child(div().flex_1().truncate().text_size(14).font_semibold().child(f.slug))
+          .child(
+            hold(div().id("crook-win-edit").flex_none().px(6).text_size(12.5).text_color(t.dim).cursor_pointer()
+              .hover((s) => s.text_color(t.foreground))
+              .on_click(() => openOverlay({ mod: "crook", kind: "dialog", width: 640, height: 700, props: { view: "properties", slug: f.slug } }))).child("Edit…"),
+          )
           .child(
             hold(div().id("crook-win-close").flex_none().px(6).text_size(14).text_color(t.dim).cursor_pointer()
               .hover((s) => s.text_color(t.foreground)).on_click(() => closeOverlay(props().overlay))).child("×"),

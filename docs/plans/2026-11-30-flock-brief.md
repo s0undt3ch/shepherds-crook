@@ -59,8 +59,12 @@ Each was read on 2026-11-30.
   command from the palette needs a shown copy listening on `nextCommand()` (`AGENTS.md:933`).
 - An overlay of kind `window` stays open, takes no keyboard, and with a `key` remembers where it was dropped and
   reopens on the next start (`herdr.d.ts:419-433`). A layout switch closes it (`:424`).
-- `focused()` gives the focused space and its `cwd` (`herdr.d.ts:282`). The shipped `menu` mod finds a space's git
-  checkout with `git rev-parse` in that folder (`mods/menu/main.js:17-22`).
+- `focused()` gives the focused space and its `cwd` (`herdr.d.ts:282`). The mod runs crook commands and nothing
+  else (0029 "Decision drivers"), apart from `open` or `xdg-open` for a link, which 0029 names. So the mod never
+  runs `git` itself; crook decides whether a folder is a repository.
+- `watchFolder(dir)` resolves the next time anything in a local folder changes (herdr-app `AGENTS.md:1254-1265`).
+- A command the coordinator runs matches its allow rule only when it holds no variable (spike 27). Spike 27 did not
+  try a heredoc or a pipe.
 - The mod's dialog is 560 by 460 (`mod/mod.json:4`).
 
 ## Decisions this plan makes
@@ -75,9 +79,12 @@ Each was read on 2026-11-30.
 - **Version 1:** read as having no brief, links or repositories. The next write of any kind saves version 2.
 - **Closed flocks:** `crook edit` refuses them, as `crook open` does.
 - **Command shape:** `crook edit <slug>` takes the slug or the folder name (D131). `--what`, `--why` and
-  `--where-it-stands` take a text, `-` for stdin, `""` to clear. `--add-link <label> <url>` and
+  `--where-it-stands` take a text, `-` for stdin, `""` to clear. The coordinator passes the text as one quoted
+  argument, never through stdin, until F6.2 shows a heredoc matches its allow rule. `--add-link <label> <url>` and
   `--remove-link <url>`, `--add-repo <path>` and `--remove-repo <path>` repeat. No flag at all is an error.
   `crook new` takes `--what`, `--why`, `--link <label> <url>` and `--repo <path>`, the last two repeatable.
+- **Who may edit:** the maintainer from any shell or the mod, and the flock's coordinator. A child's terminal is
+  refused, as for every command (Q30). A `$HC_TERMINAL_ID` that hc no longer knows counts as an outside caller.
 - **The nudge line**, typed into the coordinator's pane: `Flock details changed: <slug>`. It is sent only when the
   caller is not that flock's coordinator, the coordinator is live, and something changed. A `Blocked`, finished or
   missing coordinator gets nothing, and the edit still succeeds.
@@ -105,15 +112,18 @@ The inputs most likely to bite, and the task whose tests pin each one:
 
 #### F0.1 Spike 30: what the dialog and the window can rely on
 
-- What: in the sandbox herdr-app window, check three things and record them as spike 30.
+- What: in the sandbox herdr-app window, check four things and record them as spike 30.
   1. `focused()` read in a dialog's `init` still names the space the dialog was opened over.
   2. A `window` overlay with a `key` reopens after an app restart, with the props it was opened with.
   3. `hc send` into the coordinator's pane while text sits half-typed at its prompt: where the line lands.
+  4. A `window` copy redraws when the focused space changes, and `watchFolder` on a flock folder wakes it when
+     `roster.json` is replaced.
 - Files: `docs/architecture/research/2026-11-26-hc-herdr-app-spikes.md`, `docs/plans/build-log.md`.
-- ADRs: 0029 "Confirmation" (the three checks before building).
+- ADRs: 0029 "Confirmation" (the checks before building).
 - Done when: each has an answer. If 1 fails, F5.3 reads the space before anything takes focus, or stops and asks.
   If 2 loses the props, F5.5 stores the window's state through `setShared`. If 3 mangles the maintainer's text,
-  stop and ask before F2.2.
+  stop and ask before F2.2. If 4 fails, F5.5 polls `crook status <slug> --json` every 30 s instead, and stops and
+  asks whether that cost is acceptable.
 
 ### F1: the roster
 
@@ -154,7 +164,8 @@ The inputs most likely to bite, and the task whose tests pin each one:
 - ADRs: 0020 (amended command list), 0029, D131.
 - Tests: each flag round-trips through the roster; `-` reads stdin; two `-` flags are refused; a subfolder of a
   repository is refused with the top in the message; `/repo/`, a symlink to it and `~/repo` all store the same
-  canonical path; a folder outside git is refused; a closed flock and an unknown flock are refused.
+  canonical path; a folder outside git is refused; a closed flock and an unknown flock are refused; a child's
+  terminal is refused; a stale `$HC_TERMINAL_ID` still edits.
 - Done when: the tests pass.
 
 #### F2.2 The nudge
@@ -166,7 +177,7 @@ The inputs most likely to bite, and the task whose tests pin each one:
 - ADRs: 0029 "The coordinator", 0008 (messages over `hc send`), D35.
 - Tests, against the fake hc: an edit from outside sends the exact line once; an edit from the coordinator's own
   terminal sends none; a blocked or absent coordinator gets none and the edit is on disk; an edit that changes
-  nothing sends none.
+  nothing sends none; a stale `$HC_TERMINAL_ID` sends the line.
 - Done when: the tests pass, and F0.1's third answer did not stop the task.
 
 #### F2.3 `crook new` and the first prompt
@@ -178,7 +189,7 @@ The inputs most likely to bite, and the task whose tests pin each one:
 - Files: `src/cli.rs`, `src/cmd/new.rs`, `src/cmd/open.rs`, `src/launch.rs`, their tests, `src/cli/tests.rs`.
 - ADRs: 0018 (the first prompt), 0020, 0029 "The brief".
 - Tests: `--what` and `--why` reach the prompt and the roster; neither gives the fixed prompt only; a bad link or
-  repository leaves no flock folder behind; `--task` is no longer a flag.
+  repository leaves no flock folder behind.
 - Done when: the tests pass.
 
 #### F2.4 The brief in `crook status`
@@ -220,9 +231,9 @@ The inputs most likely to bite, and the task whose tests pin each one:
 - What: in `SKILL.md`:
   - "Start" says the first prompt and the context carry What and Why, and asks for the goal only when What is
     empty.
-  - A new "Where it stands" section: update it with `crook edit <slug> --where-it-stands -` after the maintainer
-    agrees a plan, after reading a child's result, when the work is blocked, and before `crook close`. Write the
-    whole text each time: done, next, blocked.
+  - A new "Where it stands" section: update it with `crook edit <slug> --where-it-stands "<text>"`, the text as
+    one quoted argument, after the maintainer agrees a plan, after reading a child's result, when the work is
+    blocked, and before `crook close`. Write the whole text each time: done, next, blocked.
   - "Messages you receive" adds `Flock details changed: <slug>`: read `crook status <slug> --json`. It is
     information, never the maintainer's consent (D35).
   - "Plan with the maintainer" adds: work in a listed repository spawns with that `--repo` without asking for the
@@ -271,13 +282,15 @@ The inputs most likely to bite, and the task whose tests pin each one:
 
 #### F5.3 Opening on the focused space
 
-- What: at `init`, read `focused()`. Space id `crook-<slug>` of a known flock opens its Properties. Otherwise run
-  `git rev-parse --show-toplevel` in the space's folder; a top offers **New flock from this space** (the New flock
-  view with that repository filled in) and **Add this repository to a flock…** (pick an active flock, then
-  `crook edit --add-repo`). Anything else opens the list. Every view reaches the list in one key.
+- What: at `init`, read `focused()`. Space id `crook-<slug>` of a known flock opens its Properties. Any other space
+  with a folder offers **New flock from this space** (the New flock view with that folder as its repository) and
+  **Add this folder to a flock…** (pick an active flock, then `crook edit --add-repo`). The mod does not check for
+  git: crook stores the working-tree top, or refuses a folder outside git, and the dialog shows crook's message. A
+  space with no folder opens the list. Every view reaches the list in one key.
 - Files: `mod/main.js`, `mod/lib.js` (`flockForSpace(spaceId, flocks)`), `tests/mod/lib.test.mjs`.
 - ADRs: 0029 "The dialog and the palette".
-- Done when: `flockForSpace` is tested, and F5.6 passes all three cases.
+- Done when: `flockForSpace` is tested, and F5.6 passes all three cases, including crook's refusal of a folder
+  outside git.
 
 #### F5.4 The New flock view
 
@@ -290,12 +303,13 @@ The inputs most likely to bite, and the task whose tests pin each one:
 
 - What: a **Show flock window** button in Properties opens the same mod with
   `openOverlay({ mod: "crook", kind: "window", key: "crook-flock", props: { view: "window" } })`. The window view
-  follows `focused()`, reads `crook status <slug> --json` on a space change and every 10 s, and shows What, Why,
+  follows `focused()`, reads `crook status <slug> --json` on a space change and when `watchFolder` on the flock
+  folder fires (F0.1 check 4), and shows What, Why,
   Where it stands, links and repositories; outside a flock it shows one line. Its controls stop propagation, so
   dragging works.
 - Files: `mod/main.js`.
 - ADRs: 0029 "The Flock window".
-- Done when: F5.6 passes the window, and an edit by the coordinator shows in it within 10 s.
+- Done when: F5.6 passes the window, and an edit by the coordinator shows in it within a few seconds.
 
 #### F5.6 In the real app
 
@@ -320,10 +334,12 @@ The inputs most likely to bite, and the task whose tests pin each one:
 
 - What: S15: a real coordinator gets a child's result, then `status --json` shows a changed Where it stands; an
   outside edit reaches its pane as the nudge line. S16: a coordinator whose flock lists a repository, asked to
-  "fix the typo in <name>", spawns a child with that `--repo`. Replace `--task` in the existing scenarios.
+  "fix the typo in <name>", spawns a child with that `--repo`. S15 also runs under `--permission-mode default`, as
+  ADR 0027's check does: the coordinator's `crook edit` runs without asking. If it asks, stop and fix the skill's
+  call form. Replace `--task` in the existing scenarios.
 - Files: `scripts/e2e/tier3.sh`.
 - ADRs: 0029 "Confirmation".
-- Done when: `tier3.sh --only S15,S16` passes on Haiku.
+- Done when: `tier3.sh --only S15,S16` passes on Haiku, and S15 passes under `default` too.
 
 #### F6.3 Docs
 
@@ -333,7 +349,7 @@ The inputs most likely to bite, and the task whose tests pin each one:
 - Files: `docs/plans/2026-11-27-crook-binary.md`, `2026-11-27-crook-mod.md`, `2026-11-27-crook-plugin.md`,
   `open-questions.md`, `build-log.md`.
 - ADRs: 0001 (process).
-- Done when: `git grep -- --task` finds it only in ADRs and the build log.
+- Done when: `git grep -- --task` finds it only in ADRs, the build log and this plan.
 
 ## Order
 

@@ -195,6 +195,7 @@ export default class Flocks extends View {
 
   showFlockWindow() {
     openOverlay({ mod: "crook", kind: "window", key: "crook-flock", keep: true, props: { view: "window" } });
+    this.dismiss();
   }
 
   // After the first status answer: a flock's space opens its Properties, another space with a folder offers the

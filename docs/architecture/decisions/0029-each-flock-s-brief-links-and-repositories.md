@@ -63,7 +63,8 @@ needs no layout and no copy of a Herdr mod.
 A flock's brief has three parts:
 
 - **What**: what the work is. It replaces the task: `crook new --what` stores it and passes it in the first
-  prompt. `--task` stays as another name for `--what`.
+  prompt. `--task` goes. Every caller ships in the same release as the binary (the mod, the e2e scripts, the
+  skill and the shell completion), so they all move to `--what` in the same change.
 - **Why**: why the work matters. Optional. `crook new --why` stores it and passes it in the first prompt.
 - **Where it stands**: what is done, what is next, and what blocks the work. Empty at first. The coordinator keeps
   it current (see "The coordinator"), and the maintainer can edit it.
@@ -176,7 +177,7 @@ dialog and the Flock window above are the only entry points.
 
 - Spike 29: a mod with `place` did not dock into the stock `main`. A throwaway panel with a Properties overlay
   rendered in a `main` clone, and `herdr-app check` passed it.
-- Unit tests: the roster's version 2 fields, reading version 1, `--task` as another name for `--what`, `crook edit`
+- Unit tests: the roster's version 2 fields, reading version 1, `crook new` refusing `--task`, `crook edit`
   refusing a non-repository and an unknown flock, a coordinator's own edit sending no nudge, and the hook's context
   listing the brief, links and repositories.
 - Tier 2 e2e: the dialog opened in a flock's space shows its Properties, and opened in a repository's space offers

@@ -91,8 +91,14 @@ fn script(shell: Shell, commands: &str) -> String {
 
 const BASH: &str = r#"# bash completion for crook
 _crook() {
-  local cur="${COMP_WORDS[COMP_CWORD]}" prev="" sub="${COMP_WORDS[1]}" i flock="" words=""
+  local cur="${COMP_WORDS[COMP_CWORD]}" prev="" prev2="" sub="${COMP_WORDS[1]}" i flock="" words="" value=""
   [ "$COMP_CWORD" -gt 0 ] && prev="${COMP_WORDS[COMP_CWORD-1]}"
+  [ "$COMP_CWORD" -gt 1 ] && prev2="${COMP_WORDS[COMP_CWORD-2]}"
+  case "$prev" in
+    --model | --repo | --what | --why | --where-it-stands | --add-link | --remove-link | --add-repo | --remove-repo | --link)
+      value=1 ;;
+  esac
+  case "$prev2" in --add-link | --link) value=1 ;; esac
   for ((i = 1; i < COMP_CWORD; i++)); do
     [ "${COMP_WORDS[i]}" = "--flock" ] && flock="${COMP_WORDS[i+1]}"
   done
@@ -100,7 +106,7 @@ _crook() {
     words="@COMMANDS@"
   elif [ "$prev" = "--flock" ]; then
     words="$(crook completion list slugs 2>/dev/null)"
-  elif [ "$prev" != "--model" ] && [ "$prev" != "--repo" ] && [ "$prev" != "--task" ]; then
+  elif [ -z "$value" ]; then
     case "$sub" in
       open | close | status | edit) words="$(crook completion list slugs 2>/dev/null)" ;;
       stop | resume | send | read)
@@ -141,8 +147,12 @@ _crook() {
       compadd -a candidates
       return
       ;;
-    --model | --repo | --task) return ;;
+    --model | --repo | --what | --why | --where-it-stands | --add-link | --remove-link | --add-repo | --remove-repo | --link)
+      return
+      ;;
   esac
+  # The second word after a two-value flag: the label came first, this is the URL.
+  case $words[CURRENT-2] in --add-link | --link) return ;; esac
   case $sub in
     open | close | status | edit)
       candidates=(${(f)"$(crook completion list slugs 2>/dev/null)"})
@@ -180,10 +190,19 @@ function __crook_children
         crook completion list children 2>/dev/null
     end
 end
+# True when the word being typed is a value of a flag, so no slug or child fits.
+function __crook_after_value
+    set -l t (commandline -opc)
+    set -l n (count $t)
+    test $n -ge 1; or return 1
+    contains -- $t[$n] --model --repo --what --why --where-it-stands --add-link --remove-link --add-repo --remove-repo --link
+    and return 0
+    test $n -ge 2; and contains -- $t[(math $n - 1)] --add-link --link
+end
 complete -c crook -f
 complete -c crook -n '__fish_use_subcommand' -a '@COMMANDS@'
-complete -c crook -n '__fish_seen_subcommand_from open close status edit' -a '(crook completion list slugs 2>/dev/null)'
-complete -c crook -n '__fish_seen_subcommand_from stop resume send read' -a '(__crook_children)'
+complete -c crook -n '__fish_seen_subcommand_from open close status edit; and not __crook_after_value' -a '(crook completion list slugs 2>/dev/null)'
+complete -c crook -n '__fish_seen_subcommand_from stop resume send read; and not __crook_after_value' -a '(__crook_children)'
 complete -c crook -l flock -x -a '(crook completion list slugs 2>/dev/null)'
 complete -c crook -n '__fish_seen_subcommand_from completion; and not __fish_seen_subcommand_from print' -a 'print'
 complete -c crook -n '__fish_seen_subcommand_from print' -a 'bash zsh fish'

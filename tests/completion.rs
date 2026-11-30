@@ -103,7 +103,8 @@ fn bash_offers(rig: &Rig, words: &[&str]) -> Vec<String> {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    lines(&out)
+    // printf of an empty COMPREPLY still prints one blank line.
+    lines(&out).into_iter().filter(|l| !l.is_empty()).collect()
 }
 
 #[test]
@@ -130,6 +131,145 @@ fn bash_completes_subcommands_slugs_and_children() {
     );
     assert_eq!(bash_offers(&rig, &["completion", ""]), ["print"]);
     assert_eq!(bash_offers(&rig, &["completion", "print", "f"]), ["fish"]);
+}
+
+/// What zsh would offer for `words`: `compadd` is replaced by a function that prints its candidates.
+fn zsh_offers(rig: &Rig, words: &[&str]) -> Vec<String> {
+    let script_path = rig.path().join("_crook");
+    std::fs::write(&script_path, rig.script("zsh")).expect("write");
+    let quoted: Vec<String> = words.iter().map(|w| format!("'{w}'")).collect();
+    let program = format!(
+        "compdef() {{ :; }}; compadd() {{ [ \"$1\" = -a ] && print -rl -- ${{(P)2}}; }}; \
+         source '{}'; words=(crook {}); CURRENT={}; _crook",
+        script_path.display(),
+        quoted.join(" "),
+        words.len() + 1
+    );
+    let out = rig
+        .cmd("zsh")
+        .args(["-f", "-c", &program])
+        .output()
+        .expect("zsh runs");
+    // The completer returns the status of its last test, so only stderr says whether it broke.
+    assert!(
+        out.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    lines(&out).into_iter().filter(|l| !l.is_empty()).collect()
+}
+
+/// What fish would offer for `words`, descriptions dropped.
+fn fish_offers(rig: &Rig, words: &[&str]) -> Vec<String> {
+    let script_path = rig.path().join("crook.fish");
+    std::fs::write(&script_path, rig.script("fish")).expect("write");
+    // The last word is the one being typed, so it stays bare: a quoted empty word would count as given.
+    let (typing, given) = words.split_last().expect("a word");
+    let quoted: Vec<String> = given.iter().map(|w| format!("'{w}'")).collect();
+    let program = format!(
+        "source '{}'; complete -C \"crook {} {typing}\"",
+        script_path.display(),
+        quoted.join(" ")
+    );
+    let out = rig
+        .cmd("fish")
+        .args(["--no-config", "-c", &program])
+        .output()
+        .expect("fish runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    lines(&out)
+        .into_iter()
+        .map(|l| l.split('\t').next().unwrap_or_default().to_string())
+        .collect()
+}
+
+type Offers = fn(&Rig, &[&str]) -> Vec<String>;
+
+fn shells() -> Vec<(&'static str, Offers)> {
+    let mut all: Vec<(&'static str, Offers)> = Vec::new();
+    if have("bash") {
+        all.push(("bash", bash_offers));
+    }
+    if have("zsh") {
+        all.push(("zsh", zsh_offers));
+    }
+    if have("fish") {
+        all.push(("fish", fish_offers));
+    }
+    all
+}
+
+const ONE_VALUE_FLAGS: [(&str, &str); 11] = [
+    ("edit", "--what"),
+    ("edit", "--why"),
+    ("edit", "--where-it-stands"),
+    ("edit", "--remove-link"),
+    ("edit", "--add-repo"),
+    ("edit", "--remove-repo"),
+    ("new", "--what"),
+    ("new", "--why"),
+    ("new", "--repo"),
+    ("spawn", "--model"),
+    ("spawn", "--repo"),
+];
+
+const TWO_VALUE_FLAGS: [(&str, &str); 2] = [("edit", "--add-link"), ("new", "--link")];
+
+#[test]
+fn every_shell_completes_edit_like_open() {
+    let rig = Rig::new();
+    for (shell, offers) in shells() {
+        assert_eq!(offers(&rig, &["edit", ""]), ["alpha", "beta"], "{shell}");
+    }
+}
+
+#[test]
+fn no_shell_offers_slugs_or_children_where_a_flag_takes_a_value() {
+    let rig = Rig::new();
+    for (shell, offers) in shells() {
+        for (sub, flag) in ONE_VALUE_FLAGS {
+            let got = offers(&rig, &[sub, flag, ""]);
+            assert!(got.is_empty(), "{shell}: {sub} {flag}: {got:?}");
+            let got = offers(&rig, &["edit", "alpha", flag, ""]);
+            assert!(got.is_empty(), "{shell}: edit alpha {flag}: {got:?}");
+        }
+        for (sub, flag) in TWO_VALUE_FLAGS {
+            for words in [
+                vec![sub, flag, ""],
+                vec![sub, flag, "docs", ""],
+                vec![sub, "alpha", flag, "docs", ""],
+            ] {
+                let got = offers(&rig, &words);
+                assert!(got.is_empty(), "{shell}: {words:?}: {got:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn slugs_and_children_come_back_once_the_flag_values_are_given() {
+    let rig = Rig::new();
+    for (shell, offers) in shells() {
+        assert_eq!(
+            offers(&rig, &["edit", "--what", "x", ""]),
+            ["alpha", "beta"],
+            "{shell}"
+        );
+        assert_eq!(
+            offers(&rig, &["edit", "--add-link", "docs", "https://x.test", ""]),
+            ["alpha", "beta"],
+            "{shell}"
+        );
+        assert_eq!(
+            offers(&rig, &["stop", "--flock", "beta", ""]),
+            ["billing"],
+            "{shell}"
+        );
+    }
 }
 
 #[test]

@@ -128,9 +128,10 @@ session start. Keep it current with one call:
 crook edit <slug> --where-it-stands '<text>'
 ```
 
-- Pass the text as one argument in single quotes, even when it starts with a dash or runs over several lines.
-  Single quotes expand nothing, so backticks, `$`, double quotes and backslashes are safe inside them. Write no
-  single quote in the text: rephrase, or use the curly ’. Never pass it through stdin or a heredoc.
+- Pass the text as one argument in single quotes, on one line: a newline inside the quotes makes Claude Code ask
+  the maintainer to approve the call. Separate the parts as `Done: …; Next: …; Blocked: …`. Single quotes expand
+  nothing, so double quotes, backticks, `$` and backslashes are safe inside them, and a leading dash is fine. Write
+  no single quote in the text: rephrase, or use the curly ’. Never pass it through stdin or a heredoc.
 - First read the current `where_it_stands` in `crook status <slug> --json`. The maintainer may have edited it, so
   keep what they added.
 - A child's terminal cannot run crook, so only you update it.
@@ -221,7 +222,8 @@ delete a branch yourself.
   pane. It marks the roster `done`, removes clean worktrees, prints a `warning:` line for each worktree it keeps,
   and only then kills your own session, so your children end with it.
 - Before you run it, bring the README's status up to date. Read `crook status <slug> --json`, keep what the
-  maintainer added to `where_it_stands`, then write it with `crook edit <slug> --where-it-stands '<text>'`. Then
+  maintainer added to `where_it_stands`, then write it with
+  `crook edit <slug> --where-it-stands '<text>'`, on one line as above. Then
   tell the maintainer which children still have work that is not pushed or merged, and that close will end this
   session. Run it after they confirm.
 - The `warning:` lines arrive before the session ends. Relay each one to the maintainer in the same turn.

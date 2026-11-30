@@ -164,3 +164,36 @@ fn edit_takes_text_flags_and_repeatable_pairs() {
 fn an_add_link_with_one_value_is_a_usage_error() {
     assert!(Cli::try_parse_from(["crook", "edit", "demo", "--add-link", "only"]).is_err());
 }
+
+#[test]
+fn the_text_flags_take_values_that_start_with_a_dash() {
+    for flag in ["--what", "--why", "--where-it-stands"] {
+        for value in ["- item one\n- item two", "-x", "-"] {
+            let Command::Edit {
+                what,
+                why,
+                where_it_stands,
+                ..
+            } = parse(&["edit", "demo", flag, value])
+            else {
+                panic!("not edit");
+            };
+            let got = match flag {
+                "--what" => what,
+                "--why" => why,
+                _ => where_it_stands,
+            };
+            assert_eq!(got.as_deref(), Some(value), "{flag} {value:?}");
+        }
+    }
+}
+
+#[test]
+fn a_text_flag_takes_the_next_word_even_when_it_is_a_flag() {
+    let Command::Edit { what, add_repo, .. } = parse(&["edit", "demo", "--what", "--add-repo"])
+    else {
+        panic!("not edit");
+    };
+    assert_eq!(what.as_deref(), Some("--add-repo"));
+    assert!(add_repo.is_empty());
+}

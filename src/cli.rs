@@ -34,14 +34,14 @@ pub enum Command {
     Edit {
         /// The flock's slug or folder name
         slug: String,
-        /// What the flock is for; `-` reads stdin, `""` clears it
-        #[arg(long)]
+        /// What the flock is for; `-` reads stdin, `""` clears it. Takes the next word as its value, even one starting with a dash
+        #[arg(long, allow_hyphen_values = true)]
         what: Option<String>,
-        /// Why it matters; `-` reads stdin, `""` clears it
-        #[arg(long)]
+        /// Why it matters; `-` reads stdin, `""` clears it. Takes the next word as its value, even one starting with a dash
+        #[arg(long, allow_hyphen_values = true)]
         why: Option<String>,
-        /// Where it stands; `-` reads stdin, `""` clears it
-        #[arg(long)]
+        /// Where it stands; `-` reads stdin, `""` clears it. Takes the next word as its value, even one starting with a dash
+        #[arg(long, allow_hyphen_values = true)]
         where_it_stands: Option<String>,
         /// Add a link; repeatable. Takes the label, then the URL
         #[arg(long, num_args = 2, value_names = ["LABEL", "URL"], allow_hyphen_values = true)]

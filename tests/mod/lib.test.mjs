@@ -320,7 +320,10 @@ test("versionHint", () => {
 
 test("main.js starts programs in one place, through the shim", () => {
   const main = readFileSync(join(root, "mod", "main.js"), "utf8");
-  assert.equal(main.match(/\bexec\(/g).length, 1);
+  // The second is the link opener of the Properties view (ADR 0029), whose argv comes from openUrlArgv.
+  assert.equal(main.match(/\bexec\(/g).length, 2);
+  assert.match(main, /exec\(argv\[0\], argv\.slice\(1\)/);
+  assert.match(main, /const argv = openUrlArgv\(/);
   assert.match(main, /exec\("sh", crookArgv\(args\), \{ cwd: home\(\), timeout: CROOK_TIMEOUT_MS \}\)/);
   assert.ok(!/\bhc\(/.test(main), "the mod must not call hc directly");
   assert.ok(!/space\.new/.test(main), "the mod never calls space.new (Q24)");
@@ -331,7 +334,7 @@ test("mod.json has the shape the plan sets", () => {
   const mod = JSON.parse(readFileSync(join(root, "mod", "mod.json"), "utf8"));
   assert.equal(mod.place, "none");
   assert.equal(mod.overlay.kind, "dialog");
-  assert.equal(mod.overlay.width, 560);
+  assert.equal(mod.overlay.width, 640);
   assert.equal(mod.palette.length, 1);
   assert.equal(mod.palette[0].command, "mod.open");
   assert.deepEqual(mod.palette[0].args, { name: "crook" });
@@ -364,4 +367,31 @@ test("status JSON validates against schema/status.schema.json", { skip: !existsS
   const bare = JSON.parse(status([flock("b")]));
   assert.ok(validate(schema, bare).some((e) => e.includes("missing links")));
   assert.deepEqual(lib.parseStatus(JSON.stringify(bare)).flocks[0].links, []);
+});
+
+test("propertiesEdit sends only what changed", () => {
+  const before = {
+    what: "a",
+    why: null,
+    where_it_stands: "x",
+    links: [{ label: "docs", url: "https://e.com" }],
+    repos: ["/r/one"],
+  };
+  const same = { what: "a ", why: "", whereItStands: "x", links: before.links, repos: ["/r/one"] };
+  assert.deepEqual(lib.propertiesEdit(before, same), {});
+  const now = {
+    what: "b",
+    why: "",
+    whereItStands: "",
+    links: [{ label: "new", url: "https://n.com" }, { label: "renamed", url: "https://e.com" }],
+    repos: ["/r/two"],
+  };
+  assert.deepEqual(lib.propertiesEdit(before, now), {
+    what: "b",
+    whereItStands: "",
+    addLinks: now.links,
+    removeLinks: ["https://e.com"],
+    addRepos: ["/r/two"],
+    removeRepos: ["/r/one"],
+  });
 });

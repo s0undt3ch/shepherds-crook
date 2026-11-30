@@ -53,6 +53,29 @@ export function editArgs(slug, edit = {}) {
   return args.length ? ["edit", slug, ...args] : null;
 }
 
+// What the Properties view changed, as the `edit` argument of `editArgs`: only the keys that differ from `before`
+// (a flock from `parseStatus`). `now` is { what, why, whereItStands, links, repos }. A link whose label changed is
+// removed and added again; crook applies removals first.
+export function propertiesEdit(before, now) {
+  const edit = {};
+  const text = (key, was, is) => {
+    if ((was ?? "").trim() !== is.trim()) edit[key] = is.trim();
+  };
+  text("what", before.what, now.what);
+  text("why", before.why, now.why);
+  text("whereItStands", before.where_it_stands, now.whereItStands);
+  const same = (a, b) => a.url === b.url && a.label === b.label;
+  const addLinks = now.links.filter((l) => !before.links.some((b) => same(b, l)));
+  const removeLinks = before.links.filter((b) => !now.links.some((l) => same(b, l))).map((b) => b.url);
+  const addRepos = now.repos.filter((r) => !before.repos.includes(r));
+  const removeRepos = before.repos.filter((r) => !now.repos.includes(r));
+  if (addLinks.length) edit.addLinks = addLinks;
+  if (removeLinks.length) edit.removeLinks = removeLinks;
+  if (addRepos.length) edit.addRepos = addRepos;
+  if (removeRepos.length) edit.removeRepos = removeRepos;
+  return edit;
+}
+
 // The first non-blank line of Where it stands, for the list row.
 export const standsLine = (flock) => firstLine(flock?.where_it_stands);
 

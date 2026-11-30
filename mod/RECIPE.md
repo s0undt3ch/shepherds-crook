@@ -6,7 +6,7 @@ show the flock.
 
 ## What you see
 
-A dialog 560 px wide and 460 px high, in the look of the shipped `worktree` dialog. The list view has the title
+A dialog 640 px wide and 700 px high, in the look of the shipped `worktree` dialog. The list view has the title
 "Flocks" with "Esc" on the right, a first row "+ New flock…", then one row per active flock with its slug, the
 date from its folder name and a "running" (accent) or "paused" (dim) badge. The selected flock row shows two
 buttons, "Open" and "Close…". A footer reads "↑↓ choose · ↵ open · esc close". The New flock view has a Name

@@ -448,3 +448,13 @@ test("halfLink marks whichever link inputs hold text", () => {
   assert.deepEqual(lib.halfLink("", " u "), ["url"]);
   assert.deepEqual(lib.halfLink("x", "u"), ["label", "url"]);
 });
+
+test("samePath ignores a trailing slash and macOS's /private prefix", () => {
+  assert.equal(lib.samePath("/a/b", "/a/b"), true);
+  assert.equal(lib.samePath("/a/b/", "/a/b"), true);
+  assert.equal(lib.samePath("/var/folders/x/repo", "/private/var/folders/x/repo"), true);
+  assert.equal(lib.samePath("/private/tmp/r/", "/tmp/r"), true);
+  assert.equal(lib.samePath("/etc/r", "/private/etc/r"), true);
+  assert.equal(lib.samePath("/a/b", "/a/c"), false);
+  assert.equal(lib.samePath("/var/a", "/private/var/b"), false);
+});

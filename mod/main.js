@@ -25,6 +25,7 @@ import {
   flockForSpace,
   linkLabel,
   checkLink,
+  samePath,
   halfLink,
 } from "./lib.js";
 
@@ -266,6 +267,7 @@ export default class Flocks extends View {
     this.routed = true; // once the person navigates, a late status answer must not move them
     this.error = "";
     this.marks = { name: false, label: false, url: false };
+    if (view === "pick") this.pickSel = -1; // pickIndex() settles on the first pickable row
     if (view === "new") this.resetNew(init);
     // The target mounts on the next frame, so ask again shortly after.
     const focus = () => (view === "new" ? this.nameInput.focus() : view === "properties" ? this.what.focus() : this.handle.focus());
@@ -550,8 +552,16 @@ export default class Flocks extends View {
     if (this.view === "pick") {
       const rows = this.rows();
       if (rows.length === 0) return;
-      if (e.key === "down" || e.key === "up") this.pickSel = (this.pickSel + (e.key === "down" ? 1 : rows.length - 1)) % rows.length;
-      else if (e.key === "enter") this.addFolder(rows[Math.min(this.pickSel, rows.length - 1)], cx);
+      const at = this.pickIndex(rows);
+      if (e.key === "down" || e.key === "up") {
+        const step = e.key === "down" ? 1 : rows.length - 1;
+        for (let n = 1; n <= rows.length && at >= 0; n++) {
+          const i = (at + n * step) % rows.length;
+          if (!this.holdsFolder(rows[i])) { this.pickSel = i; break; }
+        }
+      } else if (e.key === "enter") {
+        if (at >= 0) this.addFolder(rows[at], cx);
+      }
       else return;
       cx.stop_propagation();
       return cx.notify();
@@ -786,7 +796,7 @@ export default class Flocks extends View {
       .child(
         v_flex().gap(8).items_start()
           .child(this.button("crook-from-space", "New flock from this space", true, (_e, cx) => this.show("new", cx, { repos: [this.spaceFolder] })))
-          .child(this.button("crook-add-folder", "Add this folder to a flock…", false, (_e, cx) => { this.pickSel = 0; this.show("pick", cx); })),
+          .child(this.button("crook-add-folder", "Add this folder to a flock…", false, (_e, cx) => this.show("pick", cx))),
       )
       .child(div().flex_1())
       .child(
@@ -796,21 +806,38 @@ export default class Flocks extends View {
       );
   }
 
+  // Advisory: crook stays the authority and still refuses a folder the flock lists.
+  holdsFolder(flock) {
+    return Boolean(this.spaceFolder) && flock.repos.some((r) => samePath(r, this.spaceFolder));
+  }
+
+  // The highlighted row: the keyboard selection if it is pickable, else the first pickable row; -1 when none is.
+  pickIndex(rows) {
+    if (rows[this.pickSel] && !this.holdsFolder(rows[this.pickSel])) return this.pickSel;
+    return rows.findIndex((f) => !this.holdsFolder(f));
+  }
+
   renderPick() {
     const t = theme();
     const rows = this.rows();
+    const at = this.pickIndex(rows);
     const row = (f, i) =>
-      h_flex().id(`crook-pick-${i}`).flex_none().h(40).px(10).items_center().rounded(7).cursor_pointer()
-        .when(i === this.pickSel, (el) => el.bg(t.selected))
-        .when(i !== this.pickSel, (el) => el.hover((s) => s.bg(t.hover)))
-        .on_click((_e, cx) => this.addFolder(f, cx))
-        .child(div().flex_1().truncate().text_color(t.foreground).child(f.slug));
+      this.holdsFolder(f)
+        ? h_flex().id(`crook-pick-${i}`).flex_none().h(40).px(10).gap(8).items_center().rounded(7)
+            .child(div().flex_1().truncate().text_color(t.dim).child(f.slug))
+            .child(div().text_size(11).text_color(t.dim).child("already added"))
+        : h_flex().id(`crook-pick-${i}`).flex_none().h(40).px(10).items_center().rounded(7).cursor_pointer()
+            .when(i === at, (el) => el.bg(t.selected))
+            .when(i !== at, (el) => el.hover((s) => s.bg(t.hover)))
+            .on_click((_e, cx) => this.addFolder(f, cx))
+            .child(div().flex_1().truncate().text_color(t.foreground).child(f.slug));
     return v_flex().size_full().p(18).gap(10)
       .child(this.title("Add this folder to a flock"))
       .child(div().truncate().text_size(11.5).text_color(t.dim).child(this.spaceFolder))
       .child(
         v_flex().id("crook-pick-list").flex_1().min_h(0).gap(2).overflow_y_scroll()
           .when(rows.length === 0, (el) => el.child(div().p(10).text_color(t.muted).child("No active flocks.")))
+          .when(rows.length > 0 && at < 0, (el) => el.child(div().p(10).text_color(t.muted).child("Every flock already has this folder.")))
           .children(rows.map(row)),
       )
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))

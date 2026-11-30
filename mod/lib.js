@@ -119,6 +119,12 @@ export function checkLink(label, url, links) {
 // The link inputs holding text that was never added.
 export const halfLink = (label, url) => [label.trim() !== "" && "label", url.trim() !== "" && "url"].filter(Boolean);
 
+// Whether two folder paths name the same place. crook stores canonical paths, while the space reports `/var/…`.
+export function samePath(a, b) {
+  const norm = (p) => p.replace(/\/+$/, "").replace(/^\/(var|tmp|etc)(?=\/|$)/, "/private/$1");
+  return norm(a) === norm(b);
+}
+
 // What to run to open a link in the browser, or null for anything that is not an http(s) URL.
 export function openUrlArgv(platform, url) {
   if (typeof url !== "string" || !/^https?:\/\//.test(url)) return null;

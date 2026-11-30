@@ -454,6 +454,8 @@ fn status_example() -> Value {
         "crook_version": "0.1.0",
         "flocks": [{
             "slug": "demo", "space": "crook-demo", "folder": "/f", "notes_folder": "/n", "state": "active",
+            "what": "Ship it", "why": null, "where_it_stands": "On track",
+            "links": [{"label": "Ticket", "url": "https://example.com/t/1"}], "repos": ["/r"],
             "coordinator": {
                 "session_id": "11111111-1111-4111-8111-111111111111",
                 "terminal": {"id": "t3", "state": "working", "app": "claude-code"},
@@ -493,6 +495,30 @@ fn status_documents_that_break_the_schema_fail() {
         (
             "hc_error not a string",
             Box::new(|v| v["hc_error"] = json!(1)),
+        ),
+        (
+            "no what",
+            Box::new(|v| drop(v["flocks"][0].as_object_mut().expect("o").remove("what"))),
+        ),
+        (
+            "no links",
+            Box::new(|v| drop(v["flocks"][0].as_object_mut().expect("o").remove("links"))),
+        ),
+        (
+            "links not a list",
+            Box::new(|v| v["flocks"][0]["links"] = json!("x")),
+        ),
+        (
+            "link without a url",
+            Box::new(|v| v["flocks"][0]["links"][0] = json!({"label": "a"})),
+        ),
+        (
+            "repos not strings",
+            Box::new(|v| v["flocks"][0]["repos"] = json!([1])),
+        ),
+        (
+            "where_it_stands a number",
+            Box::new(|v| v["flocks"][0]["where_it_stands"] = json!(1)),
         ),
         (
             "unknown result status",

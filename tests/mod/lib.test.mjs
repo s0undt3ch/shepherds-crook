@@ -247,6 +247,7 @@ test("status JSON validates against schema/status.schema.json", { skip: !existsS
     status([
       flock("a", {
         notes_folder: "/n",
+        what: null, why: null, where_it_stands: null, links: [], repos: [],
         coordinator: { session_id: "s", terminal: { id: "t1", state: "idle", app: "claude-code" } },
         children: [
           {

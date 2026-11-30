@@ -35,6 +35,11 @@
         "folder",
         "notes_folder",
         "state",
+        "what",
+        "why",
+        "where_it_stands",
+        "links",
+        "repos",
         "coordinator",
         "children"
       ],
@@ -56,6 +61,36 @@
         },
         "state": {
           "$ref": "#/$defs/state"
+        },
+        "what": {
+          "type": ["string", "null"]
+        },
+        "why": {
+          "type": ["string", "null"]
+        },
+        "where_it_stands": {
+          "type": ["string", "null"]
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["label", "url"],
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "repos": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "coordinator": {
           "type": "object",

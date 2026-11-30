@@ -230,6 +230,13 @@ impl FlockView<'_> {
             "folder": path_text(&self.flock.folder),
             "notes_folder": self.notes_folder,
             "state": state_word(if is_closed(self.roster) { State::Done } else { State::Active }),
+            "what": self.roster.what,
+            "why": self.roster.why,
+            "where_it_stands": self.roster.where_it_stands,
+            "links": self.roster.links.iter()
+                .map(|l| json!({ "label": l.label, "url": l.url }))
+                .collect::<Vec<_>>(),
+            "repos": self.roster.repos.iter().map(|p| path_text(p)).collect::<Vec<_>>(),
             "coordinator": {
                 "session_id": self.roster.coordinator.session_id,
                 "terminal": self.coordinator.as_ref().map(TerminalView::to_json),
@@ -276,6 +283,14 @@ fn print_table(io: &mut Io, views: &[FlockView], hc_error: Option<&str>) {
             "flock {} ({state}), coordinator: {coordinator}",
             v.flock.slug
         ));
+        if let Some(line) = v
+            .roster
+            .where_it_stands
+            .as_deref()
+            .and_then(|t| t.lines().map(str::trim).find(|l| !l.is_empty()))
+        {
+            io.say(format!("  where it stands: {line}"));
+        }
         if v.children.is_empty() {
             io.say("  no children");
             continue;

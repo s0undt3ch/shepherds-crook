@@ -121,6 +121,7 @@ fn the_golden_json_for_a_mixed_flock() {
             "folder": dir,
             "notes_folder": dir,
             "state": "active",
+            "what": null, "why": null, "where_it_stands": null, "links": [], "repos": [],
             "coordinator": {
                 "session_id": crate::testutil::COORD_SID,
                 "terminal": {"id": "t1", "state": "idle", "app": "claude-code"},
@@ -366,4 +367,80 @@ fn a_failed_get_in_one_flock_does_not_hide_the_next() {
         .filter(|c| matches!(c, crate::hc::fake::Call::Ls { .. }))
         .count();
     assert_eq!(ls_calls, 2, "both flocks were listed");
+}
+
+fn set_brief(flock: &Flock) {
+    let edit = roster::BriefEdit {
+        what: Some(Some("Ship the thing".to_string())),
+        why: Some(Some("Customers wait".to_string())),
+        where_it_stands: Some(Some("\n  First line here\nSecond line".to_string())),
+        add_links: vec![roster::Link {
+            label: "Ticket".to_string(),
+            url: "https://example.com/t/1".to_string(),
+        }],
+        add_repos: vec!["/work/repo".into()],
+        ..Default::default()
+    };
+    assert!(roster::edit_brief(&flock.folder, &edit).expect("edit"));
+}
+
+#[test]
+fn a_version_1_flock_reports_nulls_and_empty_lists() {
+    let fx = Fixture::new();
+    let flock = make_flock(&fx, "demo");
+    let hc = FakeHc::new();
+    let (out, bufs) = status_of(&fx, &hc, Some("demo"), true);
+    out.expect("runs");
+    let doc = parse(&bufs);
+    let f = &doc["flocks"][0];
+    assert_eq!(doc["version"], 1);
+    for key in ["what", "why", "where_it_stands"] {
+        assert_eq!(f[key], Value::Null, "{key}");
+    }
+    assert_eq!(f["links"], json!([]));
+    assert_eq!(f["repos"], json!([]));
+    drop(flock);
+}
+
+#[test]
+fn a_flock_with_a_brief_reports_all_five_fields() {
+    let fx = Fixture::new();
+    let flock = make_flock(&fx, "demo");
+    set_brief(&flock);
+    let hc = FakeHc::new();
+    let (out, bufs) = status_of(&fx, &hc, Some("demo"), true);
+    out.expect("runs");
+    let doc = parse(&bufs);
+    let f = &doc["flocks"][0];
+    assert_eq!(f["what"], "Ship the thing");
+    assert_eq!(f["why"], "Customers wait");
+    assert_eq!(f["where_it_stands"], "\n  First line here\nSecond line");
+    assert_eq!(
+        f["links"],
+        json!([{"label": "Ticket", "url": "https://example.com/t/1"}])
+    );
+    assert_eq!(f["repos"], json!(["/work/repo"]));
+}
+
+#[test]
+fn the_table_shows_the_first_line_of_where_it_stands() {
+    let fx = Fixture::new();
+    let flock = make_flock(&fx, "demo");
+    set_brief(&flock);
+    let hc = FakeHc::new();
+    let (out, bufs) = status_of(&fx, &hc, None, false);
+    out.expect("runs");
+    let text = bufs.out.text();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[1], "  where it stands: First line here", "{text}");
+    assert!(!text.contains("Second line"), "{text}");
+}
+
+#[test]
+fn the_table_has_no_extra_line_without_where_it_stands() {
+    let fx = Fixture::new();
+    make_flock(&fx, "demo");
+    let hc = FakeHc::new();
+    let (_, bufs) = status_of(&fx, &hc, None, false);
+    assert!(!bufs.out.text().contains("where it stands"));
 }

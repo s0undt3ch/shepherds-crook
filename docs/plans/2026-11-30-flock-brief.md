@@ -274,8 +274,9 @@ The inputs most likely to bite, and the task whose tests pin each one:
 
 - What: a `properties` view: What, Why and Where it stands textareas; a links list with add and remove; a
   repositories list with add (`pickFolder`, in `cx.spawn`) and remove; Save runs one `crook edit` with only what
-  changed. Clicking a link runs `openUrlArgv`. The list shows `standsLine` under each flock. `mod.json`'s dialog
-  grows to fit (measured in F5.6).
+  changed. Clicking a link runs `openUrlArgv`. The list shows `standsLine` under each flock. The selected row's
+  buttons become Open, **Edit…** and Close…; Edit… opens Properties, and so does `e`. The footer hint adds
+  `e edit`. `mod.json`'s dialog grows to fit (measured in F5.6).
 - Files: `mod/main.js`, `mod/mod.json`.
 - ADRs: 0029.
 - Done when: F5.6's click-through passes this view.
@@ -301,7 +302,7 @@ The inputs most likely to bite, and the task whose tests pin each one:
 
 #### F5.5 The Flock window
 
-- What: a **Show flock window** button in Properties opens the same mod with
+- What: a **Show flock window** button in Properties, next to Save, opens the same mod with
   `openOverlay({ mod: "crook", kind: "window", key: "crook-flock", props: { view: "window" } })`. The window view
   follows `focused()`, reads `crook status <slug> --json` on a space change and when `watchFolder` on the flock
   folder fires (F0.1 check 4), and shows What, Why,

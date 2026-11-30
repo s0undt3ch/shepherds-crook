@@ -651,3 +651,21 @@ Also seen:
 - `mod.open` opens a dialog with no props, as 0029 says; the probe's props reached the window only because the
   dialog called `openOverlay` itself.
 - `herdr-app check <mod folder>` takes the folder's path, not the mod's name, and the probe passed it.
+
+## 31. Which `crook edit --where-it-stands` forms the coordinator's allow rule matches (2026-11-30)
+
+Same method as 27: `claude -p --model haiku --permission-mode default --setting-sources project` in a scratch folder
+under `$TMPDIR/crook-e2e-run.*`, Claude Code 2.1.332, in a tier 3 run's own `HOME` and Claude folder. One
+`--settings` allow rule of the form `crook open` passes (`Bash("<absolute stub path>" *)`), and a stub at that path
+that logs each argument. The model was asked to run one command verbatim. F6.2's S15 under `default` had shown a
+prompt for a multi-line argument with double quotes inside.
+
+| Command (after `"<stub>" edit demo --where-it-stands`) | Result |
+| --- | --- |
+| A: `'Done: x. Next: y. Blocked: none.'`, one line | Ran; stub got the 4 arguments; no denial |
+| B: `'Done: the "ok" result. Next: y. Blocked: none.'`, one line with inner double quotes | Ran; no denial |
+| C: `'Done: x.` newline `Next: y.` newline `Blocked: none.'`, the same text over three lines | Refused (`permission_denials` has the call); the stub log is empty |
+
+So a newline inside the quotes defeats the rule and double quotes do not. The coordinator's skill now says to
+write Where it stands on one line, as `Done: …; Next: …; Blocked: …`. Not checked: a heredoc or stdin (the skill
+forbids them), a single quote inside, and other control characters.

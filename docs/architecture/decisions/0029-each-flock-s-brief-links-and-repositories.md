@@ -1,7 +1,7 @@
 ---
 number: 29
 title: Each flock's brief, links and repositories
-status: proposed
+status: accepted
 date: 2026-11-28
 decision-makers:
 - maintainer

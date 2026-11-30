@@ -14,7 +14,7 @@ links:
 
 # Show a flock with herdr-app's own space, tab and agent tree
 
-Amended by [0029](0029-each-flock-s-brief-links-and-repositories.md) (proposed): the Flocks dialog shows each
+Amended by [0029](0029-each-flock-s-brief-links-and-repositories.md): the Flocks dialog shows each
 flock's brief, links and repositories, and opens on the focused space; there is still no flock panel.
 
 ## Context and problem statement

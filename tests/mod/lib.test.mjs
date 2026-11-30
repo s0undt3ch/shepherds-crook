@@ -395,3 +395,15 @@ test("propertiesEdit sends only what changed", () => {
     removeRepos: ["/r/one"],
   });
 });
+
+test("flockForSpace finds the flock by its space id, else null", () => {
+  const flocks = [flock("a"), flock("b", { space: "" }), flock("c", { space: "crook-c" })];
+  assert.equal(lib.flockForSpace("crook-a", flocks)?.slug, "a");
+  assert.equal(lib.flockForSpace("crook-b", flocks)?.slug, "b");
+  assert.equal(lib.flockForSpace("crook-c", flocks)?.slug, "c");
+  assert.equal(lib.flockForSpace("crook-zzz", flocks), null);
+  assert.equal(lib.flockForSpace("s1", flocks), null);
+  assert.equal(lib.flockForSpace(null, flocks), null);
+  assert.equal(lib.flockForSpace("", flocks), null);
+  assert.equal(lib.flockForSpace("crook-a", undefined), null);
+});

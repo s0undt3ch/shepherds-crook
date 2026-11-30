@@ -76,6 +76,12 @@ export function propertiesEdit(before, now) {
   return edit;
 }
 
+// The flock whose space the app focused. A flock's space id is `crook-<slug>` (the `space` field says so too).
+export function flockForSpace(spaceId, flocks) {
+  if (typeof spaceId !== "string" || spaceId === "") return null;
+  return (flocks ?? []).find((f) => f.space === spaceId || `crook-${f.slug}` === spaceId) ?? null;
+}
+
 // The first non-blank line of Where it stands, for the list row.
 export const standsLine = (flock) => firstLine(flock?.where_it_stands);
 

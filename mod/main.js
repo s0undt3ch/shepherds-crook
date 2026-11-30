@@ -3,7 +3,7 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { run, props, closeOverlay, theme, spaces, terminals, exec, home, appHome, readTextFile, notify, checking, pickFolder, window } from "herdr";
+import { run, props, focused, closeOverlay, theme, spaces, terminals, exec, home, appHome, readTextFile, notify, checking, pickFolder, window } from "herdr";
 import {
   CROOK_TIMEOUT_MS,
   crookArgv,
@@ -22,6 +22,7 @@ import {
   propertiesEdit,
   standsLine,
   openUrlArgv,
+  flockForSpace,
 } from "./lib.js";
 
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -55,7 +56,7 @@ async function readMarker() {
 
 export default class Flocks extends View {
   init(_props, cx) {
-    this.view = "list"; // "list" | "new" | "close" | "properties"
+    this.view = "list"; // "list" | "new" | "close" | "properties" | "space" | "pick"
     this.busy = false;
     this.busyText = "working…";
     this.error = ""; // shown under the form, or under the confirm
@@ -94,9 +95,27 @@ export default class Flocks extends View {
       state.on("change", (_e, cx) => { this.error = ""; cx.notify(); });
       state.on("submit", (_e, cx) => this.addLink(cx));
     }
+    this.spaceFolder = null; // the folder of the space the dialog opened over, offered to New and Add
+    this.pickSel = 0;
+    this.routed = false; // the first status answer picks the opening view, once
+    // Read now: later the focus may have moved (spike 30).
+    const at = focused();
+    this.spaceId = at?.space ?? null;
+    this.spaceFolder = at?.cwd || spaces().find((s) => s.id === this.spaceId)?.folder || null;
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.refresh(cx);
+  }
+
+  // After the first status answer: a flock's space opens its Properties, another space with a folder offers the
+  // two actions, anything else stays on the list. Skipped when the person already left the list.
+  route(cx) {
+    if (this.routed) return;
+    this.routed = true;
+    if (this.view !== "list" || this.busy || !this.spaceId) return;
+    const flock = flockForSpace(this.spaceId, this.flocks);
+    if (flock) this.openProperties(flock, cx);
+    else if (this.spaceFolder) this.show("space", cx);
   }
 
   dismiss() {
@@ -131,6 +150,7 @@ export default class Flocks extends View {
         this.hint = hint;
       }
       cx.notify();
+      if (!status.error) this.route(cx);
     });
   }
 
@@ -201,13 +221,18 @@ export default class Flocks extends View {
   addRepo(cx) {
     if (this.busy) return;
     this.error = "";
+    const { view, propSlug } = this;
     cx.spawn(async (cx) => {
       let folder = null;
+      let failure = "";
       try {
         folder = await pickFolder({ prompt: "Add a repository to this flock" });
       } catch (thrown) {
-        this.error = String(thrown?.message ?? thrown);
+        failure = String(thrown?.message ?? thrown);
       }
+      // The person may have left the view, or opened another flock, while the picker was up.
+      if (this.view !== view || this.propSlug !== propSlug) return;
+      if (failure) this.error = failure;
       if (folder && !this.propRepos.includes(folder)) this.propRepos.push(folder);
       cx.notify();
     });
@@ -256,6 +281,28 @@ export default class Flocks extends View {
         this.refresh(cx);
       }, (m) => { this.error = m; }),
     );
+  }
+
+  // One `crook edit --add-repo`; crook stores the working-tree top or refuses a folder outside git.
+  addFolder(flock, cx) {
+    if (this.busy || !flock || !this.spaceFolder) return;
+    const args = editArgs(flock.slug, { addRepos: [this.spaceFolder] });
+    this.error = "";
+    let landed = null;
+    cx.spawn(async (cx) => {
+      await this.guarded(cx, "adding…", async () => {
+        const r = await runCrook(args);
+        if (!r.ok) {
+          this.error = r.error;
+          return;
+        }
+        const status = await readStatus();
+        if (status.flocks) this.flocks = status.flocks;
+        landed = (status.flocks ?? []).find((f) => f.slug === flock.slug) ?? null;
+        if (!landed) this.show("list", cx);
+      }, (m) => { this.error = m; });
+      if (landed) this.openProperties(landed, cx);
+    });
   }
 
   // Wait for the flock's space to show up in the app, then select it. False when it never did.
@@ -387,6 +434,21 @@ export default class Flocks extends View {
     if (this.view === "close" && e.key === "enter") {
       this.closeFlock(cx);
       return cx.stop_propagation();
+    }
+    if (this.view === "space") {
+      if (e.key === "n" || e.key === "enter") this.show("new", cx, { repos: [this.spaceFolder] });
+      else if (e.key === "a") this.show("pick", cx);
+      else return;
+      return cx.stop_propagation();
+    }
+    if (this.view === "pick") {
+      const rows = this.rows();
+      if (rows.length === 0) return;
+      if (e.key === "down" || e.key === "up") this.pickSel = (this.pickSel + (e.key === "down" ? 1 : rows.length - 1)) % rows.length;
+      else if (e.key === "enter") this.addFolder(rows[Math.min(this.pickSel, rows.length - 1)], cx);
+      else return;
+      cx.stop_propagation();
+      return cx.notify();
     }
     if (this.view !== "list") return;
     const rows = this.rows();
@@ -609,6 +671,49 @@ export default class Flocks extends View {
       );
   }
 
+  renderSpace() {
+    const t = theme();
+    return v_flex().size_full().p(18).gap(12)
+      .child(this.title("This space"))
+      .child(div().text_color(t.muted).child(this.spaceFolder))
+      .child(
+        v_flex().gap(8).items_start()
+          .child(this.button("crook-from-space", "New flock from this space", true, (_e, cx) => this.show("new", cx, { repos: [this.spaceFolder] })))
+          .child(this.button("crook-add-folder", "Add this folder to a flock…", false, (_e, cx) => { this.pickSel = 0; this.show("pick", cx); })),
+      )
+      .child(div().flex_1())
+      .child(
+        h_flex().gap(8).justify_end().items_center()
+          .child(div().flex_1().text_size(11).text_color(t.dim).child("n new · a add · esc flocks"))
+          .child(this.button("crook-space-list", "All flocks", false, (_e, cx) => this.show("list", cx))),
+      );
+  }
+
+  renderPick() {
+    const t = theme();
+    const rows = this.rows();
+    const row = (f, i) =>
+      h_flex().id(`crook-pick-${i}`).flex_none().h(40).px(10).items_center().rounded(7).cursor_pointer()
+        .when(i === this.pickSel, (el) => el.bg(t.selected))
+        .when(i !== this.pickSel, (el) => el.hover((s) => s.bg(t.hover)))
+        .on_click((_e, cx) => this.addFolder(f, cx))
+        .child(div().flex_1().truncate().text_color(t.foreground).child(f.slug));
+    return v_flex().size_full().p(18).gap(10)
+      .child(this.title("Add this folder to a flock"))
+      .child(div().truncate().text_size(11.5).text_color(t.dim).child(this.spaceFolder))
+      .child(
+        v_flex().id("crook-pick-list").flex_1().min_h(0).gap(2).overflow_y_scroll()
+          .when(rows.length === 0, (el) => el.child(div().p(10).text_color(t.muted).child("No active flocks.")))
+          .children(rows.map(row)),
+      )
+      .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
+      .child(
+        h_flex().gap(8).justify_end().items_center()
+          .when(this.busy, (el) => el.child(this.spinner()))
+          .when(!this.busy, (el) => el.child(this.button("crook-pick-back", "Back", false, (_e, cx) => this.show("list", cx)))),
+      );
+  }
+
   renderClose() {
     const t = theme();
     return v_flex().size_full().p(18).gap(12)
@@ -628,7 +733,7 @@ export default class Flocks extends View {
 
   render() {
     const t = theme();
-    const body = { new: () => this.renderNew(), close: () => this.renderClose(), properties: () => this.renderProperties() }[this.view]?.() ?? this.renderList();
+    const body = { new: () => this.renderNew(), close: () => this.renderClose(), properties: () => this.renderProperties(), space: () => this.renderSpace(), pick: () => this.renderPick() }[this.view]?.() ?? this.renderList();
     return v_flex().id("crook-root").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .size_full().min_h(0).bg(t.popover).text_color(t.foreground).text_size(13)
       .child(body);

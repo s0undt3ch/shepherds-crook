@@ -205,7 +205,7 @@ run_timeout() {
   return "$rc"
 }
 # What the committed schema asks of a document: its required keys and, as additionalProperties is false, no key
-# outside its properties. Version 2 also carries the optional brief, links and repos.
+# outside its properties. The version is the newest the schema allows (crook writes it).
 shape_ok() {
   jq -e --slurpfile s "$REPO_ROOT/schema/roster.schema.json" '
     def fits($sch; $o): ($sch.required - ($o | keys)) == [] and (($o | keys) - ($sch.properties | keys)) == [];
@@ -213,7 +213,7 @@ shape_ok() {
     | fits($sch; .)
     and fits($sch.properties.coordinator; .coordinator)
     and ([.children[] | fits($sch.properties.children.items; .)] | all)
-    and .version == 2' "$1"
+    and .version == ($sch.properties.version.enum | max)' "$1"
 }
 REPO_ROOT="$(cd "$here/../.." && pwd)"
 
@@ -491,7 +491,7 @@ if want S14; then
   expect "the roster says version 2" jq -e '.version == 2' "$(roster s14)"
   input="$calls/$(coord_sid s14).input"
   nudge="Flock details changed: s14"
-  nudges() { [ -f "$input" ] && grep -cxF "$nudge" "$input" || echo 0; }
+  nudges() { [ -f "$input" ] || { echo 0; return; }; grep -cxF "$nudge" "$input" || true; }
   # The stub reads its terminal into <session id>.input, so one outside edit must type the line once.
   before="$(nudges)"
   out="$(crook edit s14 --what "new what" 2>&1)"

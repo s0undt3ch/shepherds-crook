@@ -601,3 +601,53 @@ Also seen:
 - A throwaway Flocks panel (a separate mod in a `main` clone's sidebar, above Spaces) and a Properties overlay with
   task, links and repositories rendered, and `herdr-app check` passed them. Its edits were saved in the mod's own
   `data/` folder; crook did not see them.
+
+## 30. What the Flocks dialog and the Flock window can rely on (2026-11-30)
+
+The F0.1 questions of the flock-brief plan, answered in the same second herdr-app window as spike 29 (its own
+`HERDR_APP_HOME`, hc core and run folder). A throwaway mod, `crook-spike30`, wrote what it saw to a log file under
+the run folder. It was driven only by `herdr-app do` (`space.select`, `mod.open`, `overlay.close`), `herdr-app
+shot` and `herdr-app status`: no pointer or keyboard. It was removed afterwards; the app was restarted once (for
+check 2) and left running. The mod's own `mods/crook` and `mods/crook-panel` were not touched. The log is not
+kept in the repository.
+
+The probe: `mod.open` opened the mod as a dialog (no props), which logged `focused()` in `init`, opened a second
+dialog from itself (as the Flocks dialog opens Properties) and a `window` overlay, and closed itself after 1.5 s.
+The window carried `key: "spike30win"`, `keep: true` and props `{mode, flock, marker, nested}`. In its `render` it
+logged `focused()` and `window()?.visible` whenever the space differed from the last render, and a
+`watchFolder` loop on a folder holding a `roster.json` logged each wake. The probe replaced `roster.json` the way
+crook does (a temporary file in the same folder, then `rename`, as `write_json_atomic` in `src/files/atomic.rs`).
+
+1. **`focused()` in a dialog's `init` names the space the dialog was opened over: passes.** With `space.select`
+   having shown `crook-blah` and `mod.open` after it, `init` logged `space: "crook-blah"`, its coordinator tab and
+   terminal `t2` and the flock folder as `cwd`. The same held for the second dialog opened from the first, for the
+   window opened from the first, and 1.5 s later, while the dialogs were open. Not checked: a dialog opened with
+   the pointer or a key while a terminal was typing, and a space that was changing at the instant of opening.
+2. **A `window` overlay with `key` and `keep` reopens after an app restart, with the props it was opened with:
+   passes.** After `kill` of the sandbox app and a restart through `dev-app.sh`, the window came back by itself
+   with `props()` equal to the original (nested objects and a string with quotes included), under a new overlay id
+   (`o9` before, `o1` after). `windows.json` in the app home holds it under `"kept"` for the layout (`crook`) with
+   its `mod`, `kind`, `key`, `width`, `height` and `props`. `overlay.close` on it emptied that entry, so a closed
+   window does not come back. Watch for: on the restart `init` saw `focused()` as `null`, and the first `render`
+   saw `cwd: null`; the next render saw the space. A window must not read `focused()` once in `init`.
+3. **`hc send` while text sits half-typed at the coordinator's prompt: not run, by ruling R3.** hc holds a send
+   while a person's draft is unfinished: `hc send --help` says so, and `hc --help` shows `draft_wait = 60`. Both
+   texts were cited by the controller and not re-read in this spike. `Hc::send` therefore needs no test of
+   its own; what is left is a slow send, which F2.2 treats as a `warning:` with the edit kept (ruling R3).
+4. **A `window` copy redraws when the focused space changes, and `watchFolder` on a flock folder wakes it when
+   `roster.json` is replaced: passes.** With the window painting (`window().visible` was `true`), `space.select`
+   to another space made the window's next `render` see the new space with no other prompt. Replacing
+   `roster.json` woke `watchFolder` and the window rendered the new content 27 ms later (wake at 381535, render at
+   381562, ms since epoch). The wake carried the paths `roster.json` and its temporary file. With no timer
+   in the window, nothing else could have caused either redraw.
+
+Also seen:
+
+- Before the restart the sandbox window reported `window().visible` as `false` (covered or on another macOS Space).
+  A hidden window did not paint: `render` ran only when `herdr-app shot` forced a frame, so a `render` that follows a
+  space change was seen only after a shot. `watchFolder` still woke while hidden (the wake was logged with no shot
+  taken). After the restart the window was visible, and the redraws in check 4 came without a shot. A test of
+  the window therefore needs a visible window, or a `shot` to force a frame.
+- `mod.open` opens a dialog with no props, as 0029 says; the probe's props reached the window only because the
+  dialog called `openOverlay` itself.
+- `herdr-app check <mod folder>` takes the folder's path, not the mod's name, and the probe passed it.

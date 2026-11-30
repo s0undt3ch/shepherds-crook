@@ -136,7 +136,7 @@ A flock's brief has three parts:
 ### Asking Herdr
 
 Two additions to herdr-app would put these where the maintainer looks for them, with no fork. Both are open
-requests already, and crook adds its case to them:
+requests already:
 
 - **Menu entries from mods**
   ([herdr-app#1596](https://github.com/herdrdev/herdr-app/issues/1596)): a `"menus"` list in `mod.json`, shaped
@@ -148,8 +148,8 @@ requests already, and crook adds its case to them:
   a button in `mod.json`, and Herdr's own tab bar and `main` layout show it in the right panel next to Files and
   Changes. The Flock window then moves there.
 
-The maintainer posts crook's comments on these issues. Until Herdr ships them, the palette, the dialog and the Flock
-window above are the only entry points.
+The maintainer adds the use case to both issues, without naming crook. Until Herdr ships them, the palette, the
+dialog and the Flock window above are the only entry points.
 
 ### Consequences
 

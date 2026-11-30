@@ -50,6 +50,7 @@ that decision.
 
 - Properties in the existing Flocks dialog, reached from the command palette and opened on the focused space.
 - A Flocks panel in the sidebar of a layout that crook builds on top of Herdr's `main`.
+- A Flock view in the right panel, next to Files and Changes.
 - Flock items in the Spaces sidebar's right-click menu.
 
 ## Decision outcome
@@ -92,6 +93,17 @@ A flock's brief has three parts:
 - The New flock view has a What box and a Why box, and collapsed "Links" and "Repositories" sections under them.
   It grows taller to hold them.
 
+### The Flock window
+
+- A Flock window shows the focused flock's What, Why, Where it stands, links and repositories while the maintainer
+  works. It follows `focused()`: in a flock's space it shows that flock, and redraws when the coordinator changes
+  the brief. Elsewhere it shrinks to one line saying the space is not a flock.
+- It is a herdr-app overlay of kind `window` with a `key` (`herdr.d.ts:419-433`): it stays open until closed,
+  does not dim the app or take the keyboard, stays where the maintainer drags it, and reopens there on the next
+  start. It needs no layout and no copy of a Herdr mod.
+- The Flocks dialog, a key and the palette open it. A layout switch closes it, and it reopens when its layout shows
+  again.
+
 ### Storage and the command
 
 - `roster.json` gains `what`, `why` and `where_it_stands` (each a string or null), `links` (a list of
@@ -129,22 +141,27 @@ fork:
 - Palette entries that pass props to the mod they open, so one mod can offer several palette commands.
 - Menu entries in `mod.json`, shaped like `palette` entries and named for a menu (`space`, `tab`, `pane`), with
   the right-clicked target added to what the mod receives.
+- A way for a mod to add its own view to the right panel, with a button next to Files and Changes, for example by
+  letting `workspace.panels` name a mod. The Flock window then moves there.
 
-crook asks for these upstream once the maintainer approves the request's text. Until Herdr ships them, the palette
-and the dialog above are the only entry points.
+crook asks for these upstream once the maintainer approves the request's text. Until Herdr ships them, the palette,
+the dialog and the Flock window above are the only entry points.
 
 ### Consequences
 
 - Good, because crook adds no layout, no second mod and nothing that falls behind a Herdr upgrade.
 - Good, because the brief, links and repositories survive `/clear`, compaction and resume, as roster data and
   through the hook. A coordinator that lost its context starts from where the work stood.
-- Good, because the maintainer reads where each flock stands in the Flocks list without asking a coordinator.
+- Good, because the maintainer reads where each flock stands in the Flocks list without asking a coordinator, and
+  sees the focused flock's brief in the Flock window while working in it.
 - Good, because a repository becomes a name in conversation instead of a path the maintainer types.
 - Bad, because Where it stands is only as current as the coordinator keeps it. The skill asks for updates at set
   points; nothing enforces them.
 - Bad, because paused flocks show only in the Flocks dialog, not in the sidebar.
 - Bad, because reaching a flock or its properties takes a key and a choice instead of a click, and right-click on
   a space offers no crook items until Herdr adds menu entries.
+- Bad, because the Flock window floats over the terminals instead of sitting in a column, until Herdr lets a mod
+  into the right panel.
 - Bad, because it adds a command and a roster version for crook to maintain.
 - Bad, because a nudge typed into the coordinator's pane lands in the middle of whatever the maintainer is typing
   there. Not checked yet.
@@ -160,11 +177,13 @@ and the dialog above are the only entry points.
   listing the brief, links and repositories.
 - Tier 2 e2e: the dialog opened in a flock's space shows its Properties, and opened in a repository's space offers
   New flock from this space and Add this repository. An edit reaches `crook status --json`, and the Flocks list
-  shows the first line of Where it stands.
+  shows the first line of Where it stands. The Flock window shows the focused flock, and a one-line notice in a
+  space that is not a flock.
 - Tier 3 e2e: an edit while the coordinator is live delivers the nudge. A coordinator asked to work in a listed
   repository spawns a child with that `--repo`. After a child's result, the coordinator updates Where it stands.
-- To check before building: that `focused()` still names the space while the dialog is open over it, and what
-  the nudge does while the maintainer is typing in the coordinator's pane.
+- To check before building: that `focused()` still names the space while the dialog is open over it, that a
+  `window` overlay with a `key` reopens on the next start, and what the nudge does while the maintainer is typing
+  in the coordinator's pane.
 
 ## Pros and cons of the options
 
@@ -175,6 +194,16 @@ and the dialog above are the only entry points.
   track Herdr's version, and ask for setup again after each Herdr upgrade.
 - Bad, because a live flock shows twice, in the panel and in Spaces. The Spaces sidebar already shows every live
   flock with its status, repository, branch, ahead/behind and changes (herdr-app `AGENTS.md:968`).
+
+### A Flock view in the right panel, next to Files and Changes
+
+- Good, because the brief would sit in a column beside the work, opened and closed like Files.
+- Bad, because the right panel is a stack in `main` with only `files` and `changes` (`layouts/main.json`,
+  `panel-body`), so adding a view needs a crook-built layout again.
+- Bad, because the Files and Changes buttons are written into Herdr's `tabs` mod (`mods/tabs/main.js:151-152`),
+  and `workspace.panels` only turns those two on or off (`:132`). A Flock button needs a copy of `tabs`.
+- Bad, because `tabs` remembers the panel per space and, on a space switch, hides a panel whose view is not in
+  `workspace.panels` (`:71`). Read from the code, not tried.
 
 ### Flock items in the Spaces sidebar's right-click menu
 

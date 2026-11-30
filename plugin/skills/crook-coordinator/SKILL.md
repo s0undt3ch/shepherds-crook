@@ -220,8 +220,8 @@ delete a branch yourself.
 - Closing is a separate, explicit act. Run `crook close <slug>` only when the maintainer asks for it in your own
   pane. It marks the roster `done`, removes clean worktrees, prints a `warning:` line for each worktree it keeps,
   and only then kills your own session, so your children end with it.
-- Before you run it, bring the README's status up to date and set Where it stands with
-  `crook edit <slug> --where-it-stands '<text>'`. Read `crook status <slug> --json`, then tell the
-  maintainer which children still have work that is not pushed or merged, and that close will end this session.
-  Run it after they confirm.
+- Before you run it, bring the README's status up to date. Read `crook status <slug> --json`, keep what the
+  maintainer added to `where_it_stands`, then write it with `crook edit <slug> --where-it-stands '<text>'`. Then
+  tell the maintainer which children still have work that is not pushed or merged, and that close will end this
+  session. Run it after they confirm.
 - The `warning:` lines arrive before the session ends. Relay each one to the maintainer in the same turn.

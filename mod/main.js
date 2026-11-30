@@ -711,7 +711,7 @@ export default class Flocks extends View {
     return v_flex().size_full().p(18)
       .child(this.title("New flock"))
       .child(
-        v_flex().id("crook-new-body").flex_1().min_h(0).overflow_y_scroll()
+        v_flex().id("crook-new-body").flex_1().min_h(0).overflow_y_scrollbar()
           .child(label("Name"))
           .child(
             this.busy
@@ -754,7 +754,7 @@ export default class Flocks extends View {
     return v_flex().size_full().p(18)
       .child(this.title(`Properties of ${this.propSlug}`))
       .child(
-        v_flex().id("crook-props").flex_1().min_h(0).overflow_y_scroll()
+        v_flex().id("crook-props").flex_1().min_h(0).overflow_y_scrollbar()
           .child(label("What"))
           .child(area(this.what, 76))
           .child(label("Why"))
@@ -878,7 +878,7 @@ export default class Flocks extends View {
           ),
       )
       .child(
-        v_flex().id("crook-win-body").min_h(0).gap(8).overflow_y_scroll()
+        v_flex().id("crook-win-body").min_h(0).gap(8).overflow_y_scrollbar()
           .when(Boolean(f.what), (el) => el.child(section("What", v_flex().children(lines(f.what)))))
           .when(Boolean(f.why), (el) => el.child(section("Why", v_flex().children(lines(f.why)))))
           .when(Boolean(f.where_it_stands), (el) => el.child(section("Where it stands", v_flex().children(lines(f.where_it_stands)))))

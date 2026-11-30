@@ -155,7 +155,8 @@ fn normalise(roster: &mut Roster) {
 }
 
 /// Everything `schema/roster.schema.json` demands beyond the shape serde already enforces. Runs on
-/// load and before every write, so crook neither accepts nor produces what the schema refuses.
+/// load and before every write. The loader tolerates blank `what`, `why` and `where_it_stands`, which the
+/// schema's `pattern: \S` refuses, by normalising them to null first; crook never writes them.
 fn check(folder: &Path, roster: &Roster) -> Result<(), Error> {
     let bad = |what: String| Err(err(folder, what));
     if roster.version != VERSION {
@@ -275,6 +276,63 @@ fn modify<R>(folder: &Path, f: impl FnOnce(&mut Roster) -> Result<R, Error>) -> 
         check(folder, &roster)?;
         write_json_atomic(&path(folder), &roster)?;
         Ok(out)
+    })
+}
+
+/// What `edit_brief` changes. A `None` text leaves the field alone, `Some(None)` clears it. Removals
+/// run before additions, so a link can be replaced in one edit.
+#[derive(Debug, Default, Clone)]
+pub struct BriefEdit {
+    pub what: Option<Option<String>>,
+    pub why: Option<Option<String>>,
+    pub where_it_stands: Option<Option<String>>,
+    pub add_links: Vec<Link>,
+    /// By URL.
+    pub remove_links: Vec<String>,
+    pub add_repos: Vec<PathBuf>,
+    pub remove_repos: Vec<PathBuf>,
+}
+
+/// Applies a brief edit under the flock's lock. True when the roster changed; an edit that changes
+/// nothing writes nothing, so a version 1 file stays version 1.
+pub fn edit_brief(folder: &Path, edit: &BriefEdit) -> Result<bool, Error> {
+    with_flock_lock(folder, || {
+        let before = load(folder)?;
+        let mut roster = before.clone();
+        for (slot, new) in [
+            (&mut roster.what, &edit.what),
+            (&mut roster.why, &edit.why),
+            (&mut roster.where_it_stands, &edit.where_it_stands),
+        ] {
+            if let Some(text) = new {
+                slot.clone_from(text);
+            }
+        }
+        for url in &edit.remove_links {
+            let at = roster
+                .links
+                .iter()
+                .position(|l| &l.url == url)
+                .ok_or_else(|| err(folder, format!("no link with the URL {url:?}")))?;
+            roster.links.remove(at);
+        }
+        for repo in &edit.remove_repos {
+            let at = roster
+                .repos
+                .iter()
+                .position(|r| r == repo)
+                .ok_or_else(|| err(folder, format!("no repository {}", repo.display())))?;
+            roster.repos.remove(at);
+        }
+        roster.links.extend(edit.add_links.iter().cloned());
+        roster.repos.extend(edit.add_repos.iter().cloned());
+        normalise(&mut roster);
+        check(folder, &roster)?;
+        if roster == before {
+            return Ok(false);
+        }
+        write_json_atomic(&path(folder), &roster)?;
+        Ok(true)
     })
 }
 

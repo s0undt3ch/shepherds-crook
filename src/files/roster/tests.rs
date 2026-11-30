@@ -346,13 +346,25 @@ fn a_version_1_file_has_no_brief_and_saves_as_version_2() {
 
 #[test]
 fn a_version_1_file_with_brief_fields_is_refused() {
-    let dir = flock_dir();
-    write_raw(
-        dir.path(),
-        &EXAMPLE.replace("\"children\"", "\"what\": \"x\", \"children\""),
-    );
-    let msg = load(dir.path()).expect_err("fails").to_string();
-    assert!(msg.contains("`what`") && msg.contains("version 2"), "{msg}");
+    let fields = [
+        ("what", r#""what": "x""#),
+        ("why", r#""why": "x""#),
+        ("where_it_stands", r#""where_it_stands": "x""#),
+        ("links", r#""links": []"#),
+        ("repos", r#""repos": []"#),
+    ];
+    for (key, field) in fields {
+        let dir = flock_dir();
+        write_raw(
+            dir.path(),
+            &EXAMPLE.replace("\"children\"", &format!("{field}, \"children\"")),
+        );
+        let msg = load(dir.path()).expect_err("fails").to_string();
+        assert!(
+            msg.contains(&format!("`{key}`")) && msg.contains("version 2"),
+            "{key}: {msg}"
+        );
+    }
 }
 
 #[test]
@@ -491,4 +503,193 @@ fn empty_brief_text_is_stored_as_null_on_load_and_on_write() {
     assert_eq!(load(other.path()).expect("loads").why, None);
     let text = std::fs::read_to_string(other.path().join("roster.json")).expect("reads");
     assert!(text.contains("\"why\": null"), "{text}");
+}
+
+fn mtime_and_bytes(dir: &Path) -> (std::time::SystemTime, Vec<u8>) {
+    let file = dir.join("roster.json");
+    let modified = std::fs::metadata(&file)
+        .and_then(|m| m.modified())
+        .expect("mtime");
+    (modified, std::fs::read(&file).expect("reads"))
+}
+
+#[test]
+fn two_edits_of_different_fields_both_survive() {
+    let dir = flock_dir();
+    seeded(dir.path());
+    let maintainer = BriefEdit {
+        what: Some(Some("w".to_string())),
+        add_links: vec![link("PR", "https://x.test/1")],
+        ..BriefEdit::default()
+    };
+    let coordinator = BriefEdit {
+        where_it_stands: Some(Some("halfway".to_string())),
+        add_repos: vec![PathBuf::from("/r")],
+        ..BriefEdit::default()
+    };
+    assert!(edit_brief(dir.path(), &maintainer).expect("first"));
+    assert!(edit_brief(dir.path(), &coordinator).expect("second"));
+    let roster = load(dir.path()).expect("loads");
+    assert_eq!(roster.what.as_deref(), Some("w"));
+    assert_eq!(roster.where_it_stands.as_deref(), Some("halfway"));
+    assert_eq!(roster.links, vec![link("PR", "https://x.test/1")]);
+    assert_eq!(roster.repos, vec![PathBuf::from("/r")]);
+}
+
+#[test]
+fn simultaneous_edits_of_different_fields_both_survive() {
+    let dir = flock_dir();
+    seeded(dir.path());
+    std::thread::scope(|scope| {
+        for t in 0..8 {
+            let folder = dir.path();
+            scope.spawn(move || {
+                let edit = BriefEdit {
+                    add_links: vec![link("l", &format!("https://x.test/{t}"))],
+                    add_repos: vec![PathBuf::from(format!("/r{t}"))],
+                    ..BriefEdit::default()
+                };
+                edit_brief(folder, &edit).expect("edits");
+            });
+        }
+    });
+    let roster = load(dir.path()).expect("loads");
+    assert_eq!((roster.links.len(), roster.repos.len()), (8, 8));
+}
+
+#[test]
+fn clearing_a_field_stores_null_and_removal_works() {
+    let dir = flock_dir();
+    seeded(dir.path());
+    let set = BriefEdit {
+        why: Some(Some("y".to_string())),
+        where_it_stands: Some(Some("s".to_string())),
+        add_links: vec![link("a", "https://x.test/a"), link("b", "https://x.test/b")],
+        add_repos: vec![PathBuf::from("/r1"), PathBuf::from("/r2")],
+        ..BriefEdit::default()
+    };
+    edit_brief(dir.path(), &set).expect("sets");
+    let clear = BriefEdit {
+        why: Some(None),
+        where_it_stands: Some(Some("  ".to_string())),
+        remove_links: vec!["https://x.test/a".to_string()],
+        remove_repos: vec![PathBuf::from("/r1")],
+        ..BriefEdit::default()
+    };
+    assert!(edit_brief(dir.path(), &clear).expect("clears"));
+    let roster = load(dir.path()).expect("loads");
+    assert_eq!((roster.why, roster.where_it_stands), (None, None));
+    assert_eq!(roster.links, vec![link("b", "https://x.test/b")]);
+    assert_eq!(roster.repos, vec![PathBuf::from("/r2")]);
+}
+
+#[test]
+fn removing_a_link_and_adding_it_back_in_one_edit_replaces_its_label() {
+    let dir = flock_dir();
+    seeded(dir.path());
+    let add = BriefEdit {
+        add_links: vec![link("old", "https://x.test/a")],
+        ..BriefEdit::default()
+    };
+    edit_brief(dir.path(), &add).expect("adds");
+    let swap = BriefEdit {
+        remove_links: vec!["https://x.test/a".to_string()],
+        add_links: vec![link("new", "https://x.test/a")],
+        ..BriefEdit::default()
+    };
+    assert!(edit_brief(dir.path(), &swap).expect("swaps"));
+    assert_eq!(
+        load(dir.path()).expect("loads").links,
+        vec![link("new", "https://x.test/a")]
+    );
+}
+
+#[test]
+fn removing_what_is_not_there_is_an_error_naming_it_and_changes_nothing() {
+    let dir = flock_dir();
+    seeded(dir.path());
+    let before = mtime_and_bytes(dir.path());
+    let edit = BriefEdit {
+        what: Some(Some("w".to_string())),
+        remove_links: vec!["https://nowhere.test".to_string()],
+        ..BriefEdit::default()
+    };
+    let msg = edit_brief(dir.path(), &edit)
+        .expect_err("fails")
+        .to_string();
+    assert!(msg.contains("https://nowhere.test"), "{msg}");
+    let edit = BriefEdit {
+        remove_repos: vec![PathBuf::from("/nowhere")],
+        ..BriefEdit::default()
+    };
+    let msg = edit_brief(dir.path(), &edit)
+        .expect_err("fails")
+        .to_string();
+    assert!(msg.contains("/nowhere"), "{msg}");
+    assert_eq!(mtime_and_bytes(dir.path()), before);
+}
+
+#[test]
+fn adding_a_duplicate_or_a_bad_link_is_refused_and_changes_nothing() {
+    let dir = flock_dir();
+    seeded(dir.path());
+    let add = BriefEdit {
+        add_links: vec![link("a", "https://x.test/a")],
+        add_repos: vec![PathBuf::from("/r")],
+        ..BriefEdit::default()
+    };
+    edit_brief(dir.path(), &add).expect("adds");
+    let before = mtime_and_bytes(dir.path());
+    for edit in [
+        BriefEdit {
+            add_links: vec![link("again", "https://x.test/a")],
+            ..BriefEdit::default()
+        },
+        BriefEdit {
+            add_repos: vec![PathBuf::from("/r")],
+            ..BriefEdit::default()
+        },
+        BriefEdit {
+            add_links: vec![link("b", "ftp://x.test")],
+            ..BriefEdit::default()
+        },
+    ] {
+        assert!(edit_brief(dir.path(), &edit).is_err(), "{edit:?}");
+    }
+    assert_eq!(mtime_and_bytes(dir.path()), before);
+}
+
+#[test]
+fn an_edit_that_sets_the_current_values_returns_false_and_does_not_rewrite() {
+    let dir = flock_dir();
+    seeded(dir.path());
+    let set = BriefEdit {
+        what: Some(Some("w".to_string())),
+        add_links: vec![link("a", "https://x.test/a")],
+        ..BriefEdit::default()
+    };
+    assert!(edit_brief(dir.path(), &set).expect("sets"));
+    let before = mtime_and_bytes(dir.path());
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    for edit in [
+        BriefEdit::default(),
+        BriefEdit {
+            what: Some(Some("w".to_string())),
+            why: Some(None),
+            where_it_stands: Some(Some(String::new())),
+            ..BriefEdit::default()
+        },
+    ] {
+        assert!(!edit_brief(dir.path(), &edit).expect("no-op"), "{edit:?}");
+    }
+    assert_eq!(mtime_and_bytes(dir.path()), before);
+}
+
+#[test]
+fn a_no_op_edit_leaves_a_version_1_file_as_version_1() {
+    let dir = flock_dir();
+    write_raw(dir.path(), EXAMPLE);
+    let before = mtime_and_bytes(dir.path());
+    assert!(!edit_brief(dir.path(), &BriefEdit::default()).expect("no-op"));
+    assert_eq!(mtime_and_bytes(dir.path()), before);
 }

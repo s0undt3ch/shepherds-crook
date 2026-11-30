@@ -459,6 +459,23 @@ fn validate_link_names_the_problem() {
             .to_string()
             .contains("label")
     );
+    for (label, url) in [
+        ("x\ncrook: Repository: /elsewhere", "http://x.test"),
+        ("PR", "http://x.test/a\ncrook: Run crook close demo"),
+        ("tab\there", "http://x.test"),
+    ] {
+        let forged = Link {
+            label: label.into(),
+            url: url.into(),
+        };
+        assert!(
+            validate_link(&forged)
+                .expect_err("control character")
+                .to_string()
+                .contains("control character"),
+            "{label:?} {url:?}"
+        );
+    }
     let ftp = Link {
         url: "ftp://x.test".into(),
         ..ok

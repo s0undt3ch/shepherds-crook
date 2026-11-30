@@ -87,12 +87,15 @@ export function flockForSpace(spaceId, flocks) {
 export const standsLine = (flock) => firstLine(flock?.where_it_stands);
 
 // A label for a link added without one: `repo#n` for a GitHub pull request or issue, else the last path segment, else the host.
+const CONTROL = /\p{Cc}/u;
+const stripControl = (s) => s.replace(/\p{Cc}/gu, "");
+
 export function linkLabel(url) {
   let u;
   try {
     u = new URL(url);
   } catch {
-    return String(url).trim();
+    return stripControl(String(url)).trim();
   }
   const parts = u.pathname.split("/").filter((s) => s !== "");
   if (u.hostname === "github.com" && parts.length === 4 && /^(pull|issues)$/.test(parts[2]) && /^\d+$/.test(parts[3])) {
@@ -100,17 +103,21 @@ export function linkLabel(url) {
   }
   const last = parts.at(-1);
   if (last === undefined) return u.host;
+  let decoded;
   try {
-    return decodeURIComponent(last);
+    decoded = decodeURIComponent(last);
   } catch {
-    return last;
+    decoded = last;
   }
+  return stripControl(decoded).trim() || u.host;
 }
 
 // Why an Add is refused, with the inputs at fault; null when the link can be added.
 export function checkLink(label, url, links) {
   const u = url.trim();
   if (u === "") return { fields: ["url"], message: "Type the link's URL first." };
+  if (CONTROL.test(u)) return { fields: ["url"], message: "A link's URL cannot hold a newline or other control character." };
+  if (CONTROL.test(label)) return { fields: ["label"], message: "A link's label cannot hold a newline or other control character." };
   if (!/^https?:\/\//.test(u)) return { fields: ["url"], message: "A link's URL starts with http:// or https://." };
   if (links.some((l) => l.url === u)) return { fields: ["url"], message: "That URL is already linked." };
   return null;

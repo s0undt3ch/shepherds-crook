@@ -63,10 +63,17 @@ pub struct Link {
 }
 
 /// The one rule for a link, shared by the roster check and by commands that validate before creating
-/// anything: a label that is not blank, and an `http://` or `https://` URL.
+/// anything: a label that is not blank, an `http://` or `https://` URL, and no control character in either, since
+/// the SessionStart hook prints both on a `crook:` line.
 pub fn validate_link(link: &Link) -> Result<(), Error> {
     if blank(&link.label) {
         return Err(Error::Flock("a link needs a label".to_string()));
+    }
+    if link.label.chars().any(char::is_control) || link.url.chars().any(char::is_control) {
+        return Err(Error::Flock(format!(
+            "link {:?}: the label and the URL cannot hold a newline or another control character",
+            link.label
+        )));
     }
     if !(link.url.starts_with("http://") || link.url.starts_with("https://")) {
         return Err(Error::Flock(format!(

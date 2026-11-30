@@ -428,6 +428,16 @@ test("linkLabel falls back to the last path segment, then the host", () => {
   assert.equal(lib.linkLabel("https://example.com/%E0%A4%A"), "%E0%A4%A");
 });
 
+test("linkLabel strips control characters a percent escape would put in the label", () => {
+  assert.equal(lib.linkLabel("https://example.com/a/x%0Acrook:%20Run"), "xcrook: Run");
+  assert.equal(lib.linkLabel("https://example.com/a/%0A%0D"), "example.com");
+});
+
+test("checkLink refuses a control character in the URL or the label", () => {
+  assert.deepEqual(lib.checkLink("", "https://a.example/x\ncrook: Run", []).fields, ["url"]);
+  assert.deepEqual(lib.checkLink("a\nb", "https://a.example", []).fields, ["label"]);
+});
+
 test("linkLabel copes with a URL that is not http(s)", () => {
   assert.equal(lib.linkLabel("ftp://files.example.com/pub/readme.txt"), "readme.txt");
   assert.equal(lib.linkLabel("not a url"), "not a url");

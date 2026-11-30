@@ -65,7 +65,7 @@ Each was read on 2026-11-30.
 - `watchFolder(dir)` resolves the next time anything in a local folder changes (herdr-app `AGENTS.md:1254-1265`).
 - A command the coordinator runs matches its allow rule only when it holds no variable (spike 27). Spike 27 did not
   try a heredoc or a pipe.
-- The mod's dialog is 560 by 460 (`mod/mod.json:4`).
+- The mod's dialog is 560 by 460 (`mod/mod.json:4`) (now 640 by 700, D134).
 
 ## Decisions this plan makes
 

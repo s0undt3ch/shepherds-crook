@@ -526,8 +526,8 @@ prove the task; write them first.
 - What: find the flock; refuse if the roster is `done` (Q7); preflight; if the coordinator already has a live
   terminal, redo the renames and say so, starting nothing (Q7); otherwise start it with `--session-id` while
   the roster's `coordinator.started` is false and `--resume` after (0018, Q8). Set `started` under the lock as
-  soon as `hc run` succeeds; a failed launch leaves it false. Then rename (5.2). Print one line. `open` takes
-  the first task from `new` when `new` calls it (Q1).
+  soon as `hc run` succeeds; a failed launch leaves it false. Then rename (5.2). Print one line. `open` reads What and
+  Why from the roster (Q1; changed by 0029).
 - Files: `src/cmd/open.rs`.
 - ADR: 0015, 0018, 0020, 0021, 0027; Q1, Q7, Q8, Q19, Q46.
 - Tests: first open uses `--session-id` and sets `started`; a later open uses `--resume`; a failed launch

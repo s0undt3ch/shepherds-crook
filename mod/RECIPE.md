@@ -37,10 +37,11 @@ does, and has Cancel and "Close flock".
 - Save in Properties runs one `crook edit <slug>` with only the fields that changed: `--what=`, `--why=`,
   `--where-it-stands=` (empty clears it), `--add-link`, `--remove-link`, `--add-repo` and `--remove-repo`. With no
   change it only returns to the list.
-- "Add this folder to a flock…" runs `crook edit <slug> --add-repo <folder>`. crook stores the folder's
-  working-tree top, or refuses it, and the dialog shows crook's message.
-- Close runs `crook close <slug>` after the confirm. The toast lists each
-  `warning: kept worktree …` line crook printed on stderr; other warnings are ignored.
+- "Add this folder to a flock…" opens the pick view of active flocks. Picking one runs
+  `crook edit <slug> --add-repo <folder>`. crook stores the folder's working-tree top, or refuses it, and the dialog
+  shows crook's message.
+- Close runs `crook close <slug>` after the confirm. The toast lists each `kept worktree …` line crook printed on
+  stderr, without its `warning:` prefix; other warnings are ignored.
 - "Show flock window" in Properties closes the dialog and opens the Flock window: a 380 px window overlay (kind
   `window`, key `crook-flock`, `keep: true`). It shows the focused space's flock: slug, What, Why, Where it stands,
   Links and Repositories, or "No brief yet" when all three texts are empty. Its Edit… opens that flock's
@@ -52,10 +53,11 @@ does, and has Cancel and "Close flock".
 
 - `mod.json`: `"place": "none"`, an overlay of kind `dialog` at 640 by 700, and one palette entry running
   `mod.open` with `{ "name": "crook" }`.
-- `main.js`: one `View`, with the root id `crook-root`. It imports `run`, `props`, `focused`, `openOverlay`,
+- `main.js`: one `View` from `gpui-kit`, with the root id `crook-root`. It imports `div` from `gpui-kit`,
+  `v_flex`, `h_flex`, `InputState`, `Input`, `TextareaState` and `Textarea` from `gpui-base`, and `run`, `props`,
+  `focused`, `openOverlay`,
   `closeOverlay`, `watchFolder`, `theme`, `spaces`, `terminals`, `exec`, `home`, `appHome`, `readTextFile`,
-  `notify`, `checking`, `pickFolder` and `window` from `herdr`, and `InputState`, `Input`, `TextareaState` and
-  `Textarea` from `gpui-base`.
+  `notify`, `checking`, `pickFolder` and `window` from `herdr`.
 - `lib.js`: pure functions, no imports. `newArgs` and `editArgs` build the `crook new` and `crook edit` arguments.
 - Every crook call is `exec("sh", ["-c", SCRIPT, "crook", ...args], { cwd: home(), timeout: 120000 })`, where
   `SCRIPT` is `exec "${CROOK_BIN:-${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/shims/crook}" "$@"`.

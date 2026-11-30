@@ -81,11 +81,11 @@ On a new flock, plan before you spawn anything.
    their branches merge.
 4. Give each child one deliverable and a clear `Done when`.
 5. Use `--repo` only for a child that changes a repository. Research and writing run in the flock's folder.
-6. When the work is in a repository the flock lists (a `crook:` repository line, or `repos` in
-   `crook status <slug> --json`), spawn the child with that `--repo` and do not ask the maintainer for the path.
-7. When the maintainer names a repository the flock does not list, find it on disk, then ask whether to add it to
-   the flock. Run `crook edit <slug> --add-repo <path>` only after a yes that the maintainer typed in your own
-   pane. Spawn with that `--repo` afterwards.
+6. When a child changes a repository the flock lists (a `crook:` repository line, or `repos` in
+   `crook status <slug> --json`), spawn it with that `--repo` and do not ask the maintainer for the path.
+7. When the maintainer names a repository the flock does not list, find it with the Glob tool, then ask whether
+   to add it to the flock. Run `crook edit <slug> --add-repo <path>` only after a yes that the maintainer typed in
+   your own pane. Spawn with that `--repo` afterwards.
 
 ## Write a brief
 
@@ -125,11 +125,14 @@ The flock keeps one text, Where it stands, that the maintainer sees and that you
 session start. Keep it current with one call:
 
 ```text
-crook edit <slug> --where-it-stands "<text>"
+crook edit <slug> --where-it-stands '<text>'
 ```
 
-- The text is one quoted argument, even when it starts with a dash or runs over several lines. Never pass it
-  through stdin or a heredoc.
+- Pass the text as one argument in single quotes, even when it starts with a dash or runs over several lines.
+  Single quotes expand nothing, so backticks, `$`, double quotes and backslashes are safe inside them. Write no
+  single quote in the text: rephrase, or use the curly ’. Never pass it through stdin or a heredoc.
+- First read the current `where_it_stands` in `crook status <slug> --json`. The maintainer may have edited it, so
+  keep what they added.
 - A child's terminal cannot run crook, so only you update it.
 - Update it after the maintainer agrees a plan, after you read a child's result, when the work is blocked, and
   before `crook close`.
@@ -218,7 +221,7 @@ delete a branch yourself.
   pane. It marks the roster `done`, removes clean worktrees, prints a `warning:` line for each worktree it keeps,
   and only then kills your own session, so your children end with it.
 - Before you run it, bring the README's status up to date and set Where it stands with
-  `crook edit <slug> --where-it-stands "<text>"`. Read `crook status <slug> --json`, then tell the
+  `crook edit <slug> --where-it-stands '<text>'`. Read `crook status <slug> --json`, then tell the
   maintainer which children still have work that is not pushed or merged, and that close will end this session.
   Run it after they confirm.
 - The `warning:` lines arrive before the session ends. Relay each one to the maintainer in the same turn.

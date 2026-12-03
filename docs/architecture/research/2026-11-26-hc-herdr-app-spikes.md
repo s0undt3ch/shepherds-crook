@@ -669,3 +669,27 @@ prompt for a multi-line argument with double quotes inside.
 So a newline inside the quotes defeats the rule and double quotes do not. The coordinator's skill now says to
 write Where it stands on one line, as `Done: x. Next: y. Blocked: none.`. Not checked: a heredoc or stdin (the skill
 forbids them), a single quote inside, and other control characters.
+
+## 32. Does Claude Code send a resume command that hc's `keep` would run by itself? (2026-12-03)
+
+hc 0.1.23's manual says `hc keep` (and `hc run --keep`) brings a lost terminal back "using the running program's
+OSC 7577 resume command when available, and starts a shell otherwise". D52 found that a core loss brings crook's
+terminals back as bare shells. If Claude Code sent that command, hc would restart a crook session by itself, with
+Claude's own resume argv: no `--plugin-dir`, `--settings`, `--model`, `--add-dir` or `CROOK_BIN`, which crook passes
+(`src/launch.rs:140-160`). `crook open` would then see a live agent and leave it be (D52), so the flock would run
+without crook's plugin.
+
+- **Static, Claude Code 2.1.334:** the binary has no `7577`, `]7577`, `7577;` or `0x1d99` (its JavaScript is
+  searchable: `--resume` matches 164 times, `7501` matches 7).
+- **Live, in a tier 3 run's own core (hc 0.1.23):** `hc run --bg --keep --name probe -- claude --model haiku` in a
+  folder of the run; `trust.sh` answered the trust dialog. `hc get` showed `keep: true`, `status: idle`,
+  `app: claude-code`. Its holder (picked by its socket, which was in the run's runtime folder) was killed with
+  SIGKILL. Within 2 s hc had the same address `live` again, running `/bin/zsh -l` in the same folder, with no
+  status and `keep` still true. No Claude process was left.
+
+So today a kept crook terminal comes back as a shell, which D52 and `crook open` already handle. Watch for: a newer
+Claude Code that sends OSC 7577. Recheck by searching the binary for `7577` when Claude Code's version changes.
+
+Also seen: a holder killed with SIGKILL leaves its socket in the core's runtime folder, so `teardown.sh` keeps the
+run; the socket was removed by hand. Not checked: what sets `keep` on crook's own terminals (crook's `hc run` passes
+no `--keep`, `src/hc/client.rs:261-276`).

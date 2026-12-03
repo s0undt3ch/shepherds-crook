@@ -12,14 +12,16 @@ Questions the plans raise, and the maintainer's answers, are in [open-questions.
 | [mod](2026-11-27-crook-mod.md) | The herdr-app mod |
 | [release-ci-e2e](2026-11-27-crook-release-ci-e2e.md) | Release, CI and the e2e harness |
 | [flock-brief](2026-11-30-flock-brief.md) | ADR 0029 across all four areas: each flock's brief, links and repositories |
+| [flock-window-tree](2026-12-03-flock-window-tree.md) | ADR 0030: the Flock window's repository tree |
 
 ## ADR coverage
 
 One row per ADR. Each cell lists the tasks in that plan that implement or test the ADR, taken from the ADRs line of
 each task. Binary ids are tasks (`5.1`), plugin ids start with `P`, mod ids start with `M` and are tasks in the mod
 plan, and release ids are milestone tasks (`M4.1`) or e2e scenarios (`S3`) in the release plan. Flock-brief ids start
-with `F` and sit in the column of the area they change. "A to B" is a run of
-tasks. A dash means the plan has no task for that ADR. "Process" and "context" mark an ADR with nothing to build.
+with `F` and sit in the column of the area they change. Flock-window-tree ids start with `W` and are all mod tasks.
+"A to B" is a run of tasks. A dash means the plan has no task for that ADR. "Process" and "context" mark an ADR with
+nothing to build.
 
 | ADR | binary | plugin | mod | release |
 | --- | --- | --- | --- | --- |
@@ -51,6 +53,7 @@ tasks. A dash means the plan has no task for that ADR. "Process" and "context" m
 | [0026](../architecture/decisions/0026-config-file.md) crook's settings live in an XDG config file | 1.1, 1.2, 9.2 | P1.2, P3.3 | – | M5.1 |
 | [0027](../architecture/decisions/0027-the-coordinator-calls-crook-by-a-literal-path.md) The coordinator calls crook by a literal path | 5.1, 5.3, 8.5 | P3.1a, P5.1 | – | S3 |
 | [0029](../architecture/decisions/0029-each-flock-s-brief-links-and-repositories.md) Each flock's brief, links and repositories | F1.1 to F2.5, F3.1 | F4.1, F4.2 | F0.1, F5.1 to F5.6 | F6.1, F6.2 |
+| [0030](../architecture/decisions/0030-the-flock-window-shows-each-repository-and-the-children-working-in-it.md) The Flock window shows each repository and the children working in it | – | – | W0 to W3 | – |
 
 Every accepted ADR with something to build has at least one task. 0011 is Rejected; the plans cite it only as
 history.

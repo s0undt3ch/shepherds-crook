@@ -518,6 +518,17 @@ test("childTerminals matches the flock and child labels on a live agent", () => 
   assert.equal(lib.childTerminals([noStatus], "demo").live.get("one"), "working");
 });
 
+test("childTerminals lets a resumed child's live agent decide over its restored shell", () => {
+  const shell = childT({ program: { key: "sh", agent: false } });
+  delete shell.status;
+  const agent = childT({ status: "blocked" });
+  for (const order of [[shell, agent], [agent, shell]]) {
+    const terminals = lib.childTerminals(order, "demo");
+    assert.equal(terminals.live.get("one"), "blocked");
+    assert.equal(lib.childState(kid({ name: "one" }), terminals), "blocked");
+  }
+});
+
 const seenWith = (live = {}) => ({ seen: true, live: new Map(Object.entries(live)) });
 const kid = (over = {}) => ({
   name: "one", model: "m", state: "active", repo: null, branch: null, terminal: { state: "working" }, result: "missing", ...over,

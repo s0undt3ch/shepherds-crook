@@ -187,6 +187,22 @@ export function warnings(stderr) {
     .map((l) => l.slice("warning: ".length));
 }
 
+const str = (v, fallback) => (typeof v === "string" ? v : fallback);
+
+function parseChildren(list) {
+  return (Array.isArray(list) ? list : [])
+    .filter((c) => c && typeof c === "object" && typeof c.name === "string" && c.name !== "")
+    .map((c) => ({
+      name: c.name,
+      model: str(c.model, ""),
+      state: str(c.state, ""),
+      repo: str(c.repo, null),
+      branch: str(c.branch, null),
+      terminal: c.terminal && typeof c.terminal === "object" && typeof c.terminal.state === "string" ? { state: c.terminal.state } : null,
+      result: str(c.result?.status, "missing"),
+    }));
+}
+
 // Parses `crook status --json`. Returns `{ flocks, crookVersion, hcError }` or `{ error }`.
 // Extra fields are ignored; a flock without a string `slug` is dropped.
 export function parseStatus(stdout) {
@@ -217,6 +233,7 @@ export function parseStatus(stdout) {
         .filter((l) => l && typeof l.label === "string" && typeof l.url === "string")
         .map((l) => ({ label: l.label, url: l.url })),
       repos: (Array.isArray(f.repos) ? f.repos : []).filter((r) => typeof r === "string"),
+      children: parseChildren(f.children),
     }));
   return {
     flocks,
@@ -273,4 +290,110 @@ export function closeToast(slug, stderr) {
   const kept = warnings(stderr);
   if (kept.length === 0) return { title: `Flock ${slug} closed`, level: "success" };
   return { title: `Flock ${slug} closed, with warnings`, body: kept.join("\n"), level: "warning" };
+}
+
+const URGENCY = ["blocked", "error", "working"];
+const urgency = (word) => {
+  const i = URGENCY.indexOf(word);
+  return i === -1 ? URGENCY.length : i;
+};
+
+// What herdr's `terminals()` says about one flock's children. `seen`: any terminal carries this flock's label.
+// `live`: child name to status word, for live agent terminals; the most urgent word wins when two share a name.
+export function childTerminals(terminals, slug) {
+  let seen = false;
+  const live = new Map();
+  for (const t of terminals ?? []) {
+    const labels = t?.labels;
+    if (labels === null || typeof labels !== "object" || Array.isArray(labels)) continue;
+    if (labels["crook.flock"] !== slug) continue;
+    seen = true;
+    const name = labels["crook.child"];
+    if (t.state !== "live" || t.program?.agent !== true || typeof name !== "string" || name === "") continue;
+    const word = typeof t.status === "string" && t.status !== "" ? t.status : "working";
+    const was = live.get(name);
+    if (was === undefined || urgency(word) < urgency(was)) live.set(name, word);
+  }
+  return { seen, live };
+}
+
+// One word per child (ADR 0030): the roster, then the live agent terminal, then the word's own meaning.
+export function childState(child, terminals) {
+  const finished = (otherwise) => (child.result === "done" ? "done" : child.result === "failed" ? "failed" : otherwise);
+  if (child.state === "done") return finished("stopped");
+  const word = terminals.seen ? terminals.live.get(child.name) : child.terminal?.state;
+  if (word === undefined) return "paused";
+  if (word === "blocked" || word === "error") return word;
+  if (word === "working" || word === "live" || word === "") return "working";
+  if (word === "idle" || word === "done") return finished("idle");
+  return word;
+}
+
+// The tree rows: listed repositories in the flock's order, unlisted ones as their first child appears, then the
+// flock folder when a child has no repository.
+export function flockTree(flock, terminals) {
+  const rows = (flock.repos ?? []).map((path) => ({ kind: "repo", path, name: folderName(path), listed: true, children: [] }));
+  const folder = { kind: "folder", path: flock.folder, name: "flock folder", listed: true, children: [] };
+  for (const c of flock.children ?? []) {
+    let row;
+    if (c.repo === null || c.repo === undefined) {
+      row = folder;
+    } else {
+      row = rows.find((r) => samePath(r.path, c.repo));
+      if (!row) {
+        row = { kind: "repo", path: c.repo, name: folderName(c.repo), listed: false, children: [] };
+        rows.push(row);
+      }
+    }
+    row.children.push({ name: c.name, model: c.model, branch: c.branch, state: childState(c, terminals) });
+  }
+  if (folder.children.length) rows.push(folder);
+  return rows;
+}
+
+// At most `maxLines` non-blank trimmed lines of `text`, `maxChars` in all (the last cut to fit); `more` says if
+// anything was left out.
+export function briefLines(text, maxLines, maxChars) {
+  const all = (text ?? "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "");
+  const lines = [];
+  let left = maxChars;
+  let more = false;
+  for (const [i, line] of all.entries()) {
+    if (lines.length === maxLines || left === 0) {
+      more = true;
+      break;
+    }
+    lines.push(line.slice(0, left));
+    left -= lines.at(-1).length;
+    if (line.length > lines.at(-1).length) {
+      more = true;
+      break;
+    }
+    if (i === all.length - 1) break;
+  }
+  return { lines, more };
+}
+
+export function spaceSlug(spaceId) {
+  return typeof spaceId === "string" && spaceId.startsWith("crook-") && spaceId.length > 6 ? spaceId.slice(6) : null;
+}
+
+const COLOURS = {
+  working: "working", blocked: "blocked", error: "blocked", failed: "blocked",
+  idle: "idle", paused: "idle", stopped: "idle", done: "muted",
+};
+export const stateColour = (word) => (Object.hasOwn(COLOURS, word) ? COLOURS[word] : "unknown");
+
+export const windowStatusArgs = (slug) => ["status", slug, "--json"];
+
+// What one `runCrook` read means for the Flock window.
+export function windowFlock(read, slug) {
+  if (!read.ok) {
+    return read.error.startsWith("no flock named") ? { notFlock: true } : { error: read.error };
+  }
+  const parsed = parseStatus(read.stdout);
+  if (parsed.error) return { error: parsed.error };
+  const flock = parsed.flocks.find((f) => f.slug === slug);
+  if (!flock || flock.state !== "active") return { notFlock: true };
+  return { flock, hcError: parsed.hcError };
 }

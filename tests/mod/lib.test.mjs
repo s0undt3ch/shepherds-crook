@@ -202,7 +202,7 @@ test("closeToast", () => {
   assert.equal(t.body, "kept worktree /x: one\nkept worktree /y: two");
 });
 
-const NO_BRIEF = { what: null, why: null, where_it_stands: null, links: [], repos: [] };
+const NO_BRIEF = { what: null, why: null, where_it_stands: null, links: [], repos: [], children: [] };
 
 test("parseStatus reads the fields the mod uses and ignores the rest", () => {
   const r = lib.parseStatus(
@@ -231,7 +231,7 @@ test("parseStatus keeps the brief fields and defaults bad ones", () => {
     status([flock("a", { what: 3, why: [], where_it_stands: {}, links: "x", repos: [1, "/ok"] })]),
   ).flocks;
   assert.deepEqual({ what: g.what, why: g.why, where_it_stands: g.where_it_stands, links: g.links, repos: g.repos },
-    { ...NO_BRIEF, repos: ["/ok"] });
+    { what: null, why: null, where_it_stands: null, links: [], repos: ["/ok"] });
   const [h] = lib.parseStatus(status([flock("a", { links: [null, { label: "L" }, { label: "M", url: "https://m" }] })])).flocks;
   assert.deepEqual(h.links, [{ label: "M", url: "https://m" }]);
 });
@@ -367,6 +367,9 @@ test("status JSON validates against schema/status.schema.json", { skip: !existsS
   const bare = JSON.parse(status([flock("b")]));
   assert.ok(validate(schema, bare).some((e) => e.includes("missing links")));
   assert.deepEqual(lib.parseStatus(JSON.stringify(bare)).flocks[0].links, []);
+  assert.deepEqual(lib.parseStatus(JSON.stringify(sample)).flocks[0].children, [
+    { name: "x", model: "sonnet", state: "active", repo: null, branch: null, terminal: null, result: "missing" },
+  ]);
 });
 
 test("propertiesEdit sends only what changed", () => {
@@ -467,4 +470,197 @@ test("samePath ignores a trailing slash and macOS's /private prefix", () => {
   assert.equal(lib.samePath("/etc/r", "/private/etc/r"), true);
   assert.equal(lib.samePath("/a/b", "/a/c"), false);
   assert.equal(lib.samePath("/var/a", "/private/var/b"), false);
+});
+
+const TERMINALS = JSON.parse(readFileSync(join(root, "tests", "mod", "fixtures", "terminals.json"), "utf8"));
+const coordinator = TERMINALS.idle[0];
+const childT = (over = {}) => ({ ...structuredClone(TERMINALS.working[1]), ...over });
+const withLabels = (t, labels) => ({ ...t, labels: { ...t.labels, ...labels } });
+
+test("parseStatus keeps children and defaults bad fields", () => {
+  const full = {
+    name: "one", model: "opus", state: "active", repo: "/r", branch: "crook/a/one",
+    terminal: { state: "working" }, result: { status: "done" },
+  };
+  const kids = (children) => lib.parseStatus(status([flock("a", { children })])).flocks[0].children;
+  assert.deepEqual(kids([full]), [
+    { name: "one", model: "opus", state: "active", repo: "/r", branch: "crook/a/one", terminal: { state: "working" }, result: "done" },
+  ]);
+  assert.deepEqual(kids("x"), []);
+  assert.deepEqual(kids([{ model: "m" }, null, { name: 3 }, { name: "" }]), []);
+  assert.deepEqual(kids([{ name: "b", model: 1, state: 2, repo: 3, branch: 4, terminal: {}, result: {} }]), [
+    { name: "b", model: "", state: "", repo: null, branch: null, terminal: null, result: "missing" },
+  ]);
+  assert.deepEqual(kids([{ name: "c", terminal: { state: 1 } }])[0].terminal, null);
+  assert.equal(lib.parseStatus(status([flock("a")])).flocks[0].children.length, 0);
+});
+
+test("childTerminals matches the flock and child labels on a live agent", () => {
+  const bareShell = withLabels(childT({ program: { key: "sh", agent: false } }), { "crook.child": "shell" });
+  const finished = withLabels(childT({ state: "exited" }), { "crook.child": "gone" });
+  const other = withLabels(childT(), { "crook.flock": "other", "crook.child": "one" });
+  const noChild = childT({ labels: { "crook.flock": "demo" } });
+  const r = lib.childTerminals([coordinator, bareShell, finished, other, noChild], "demo");
+  assert.equal(r.seen, true);
+  assert.equal(r.live.size, 0);
+  assert.equal(lib.childTerminals([coordinator], "demo").seen, true);
+  assert.equal(lib.childTerminals([other], "demo").seen, false);
+  assert.equal(lib.childTerminals(null, "demo").seen, false);
+
+  const working = childT({ status: "working" });
+  const blocked = childT({ status: "blocked" });
+  assert.equal(lib.childTerminals([working, blocked], "demo").live.get("one"), "blocked");
+  assert.equal(lib.childTerminals([blocked, working], "demo").live.get("one"), "blocked");
+  assert.equal(lib.childTerminals([childT({ status: "idle" }), childT({ status: "error" })], "demo").live.get("one"), "error");
+  assert.equal(lib.childTerminals([childT({ status: "idle" }), working], "demo").live.get("one"), "working");
+  const noStatus = childT();
+  delete noStatus.status;
+  assert.equal(lib.childTerminals([noStatus], "demo").live.get("one"), "working");
+});
+
+const seenWith = (live = {}) => ({ seen: true, live: new Map(Object.entries(live)) });
+const kid = (over = {}) => ({
+  name: "one", model: "m", state: "active", repo: null, branch: null, terminal: { state: "working" }, result: "missing", ...over,
+});
+
+test("childState covers each rule", () => {
+  const live = (word) => seenWith({ one: word });
+  // 1: the roster says done
+  assert.equal(lib.childState(kid({ state: "done", result: "done" }), live("working")), "done");
+  assert.equal(lib.childState(kid({ state: "done", result: "failed" }), live("working")), "failed");
+  assert.equal(lib.childState(kid({ state: "done", result: "working" }), live("working")), "stopped");
+  assert.equal(lib.childState(kid({ state: "done" }), seenWith()), "stopped");
+  // 2: no live agent terminal
+  assert.equal(lib.childState(kid(), seenWith()), "paused");
+  // 3
+  assert.equal(lib.childState(kid(), live("blocked")), "blocked");
+  assert.equal(lib.childState(kid(), live("error")), "error");
+  // 4
+  assert.equal(lib.childState(kid(), live("working")), "working");
+  assert.equal(lib.childState(kid(), live("live")), "working");
+  // 5
+  assert.equal(lib.childState(kid(), live("idle")), "idle");
+  assert.equal(lib.childState(kid({ result: "done" }), live("idle")), "done");
+  assert.equal(lib.childState(kid({ result: "failed" }), live("idle")), "failed");
+  assert.equal(lib.childState(kid({ result: "done" }), live("done")), "done");
+  assert.equal(lib.childState(kid({ result: "failed" }), live("done")), "failed");
+  assert.equal(lib.childState(kid(), live("done")), "idle");
+  // 6
+  assert.equal(lib.childState(kid(), live("thinking")), "thinking");
+});
+
+test("childState trusts terminals() once it sees the flock", () => {
+  const shellOnly = lib.childTerminals(
+    [coordinator, withLabels(childT({ program: { key: "sh", agent: false } }), {})],
+    "demo",
+  );
+  assert.equal(shellOnly.seen, true);
+  assert.equal(lib.childState(kid({ terminal: { state: "working" } }), shellOnly), "paused");
+});
+
+test("childState falls back to crook status when terminals() never saw the flock", () => {
+  const unseen = { seen: false, live: new Map() };
+  assert.equal(lib.childState(kid({ terminal: { state: "blocked" } }), unseen), "blocked");
+  assert.equal(lib.childState(kid({ terminal: { state: "live" } }), unseen), "working");
+  assert.equal(lib.childState(kid({ terminal: null }), unseen), "paused");
+});
+
+const tkid = (name, repo, over = {}) => kid({ name, repo, model: "sonnet", branch: `crook/a/${name}`, ...over });
+const tf = (over = {}) => ({ slug: "a", folder: "/f/2026-12-03-a", repos: [], children: [], ...over });
+const idle = { seen: true, live: new Map() };
+
+test("flockTree groups children under their repository", () => {
+  const tree = lib.flockTree(
+    tf({
+      repos: ["/w/one", "/w/two"],
+      children: [tkid("a", "/w/one"), tkid("b", null), tkid("c", "/w/one")],
+    }),
+    seenWith({ a: "working", b: "blocked" }),
+  );
+  assert.deepEqual(tree, [
+    {
+      kind: "repo", path: "/w/one", name: "one", listed: true,
+      children: [
+        { name: "a", model: "sonnet", branch: "crook/a/a", state: "working" },
+        { name: "c", model: "sonnet", branch: "crook/a/c", state: "paused" },
+      ],
+    },
+    { kind: "repo", path: "/w/two", name: "two", listed: true, children: [] },
+    {
+      kind: "folder", path: "/f/2026-12-03-a", name: "flock folder", listed: true,
+      children: [{ name: "b", model: "sonnet", branch: "crook/a/b", state: "blocked" }],
+    },
+  ]);
+});
+
+test("flockTree marks an unlisted repository after the listed ones", () => {
+  const tree = lib.flockTree(
+    tf({ repos: ["/w/one"], children: [tkid("a", "/w/x"), tkid("b", "/w/one"), tkid("c", "/w/y"), tkid("d", "/w/x/")] }),
+    idle,
+  );
+  assert.deepEqual(tree.map((r) => [r.path, r.listed, r.children.map((c) => c.name)]), [
+    ["/w/one", true, ["b"]],
+    ["/w/x", false, ["a", "d"]],
+    ["/w/y", false, ["c"]],
+  ]);
+  assert.equal(tree[1].name, "x");
+});
+
+test("flockTree matches /var against /private/var and a trailing slash", () => {
+  const tree = lib.flockTree(tf({ repos: ["/var/r/"], children: [tkid("a", "/private/var/r")] }), idle);
+  assert.equal(tree.length, 1);
+  assert.equal(tree[0].listed, true);
+  assert.equal(tree[0].children.length, 1);
+});
+
+test("flockTree with nothing is empty", () => {
+  assert.deepEqual(lib.flockTree(tf(), idle), []);
+  const tree = lib.flockTree(tf({ children: [tkid("a", null)] }), idle);
+  assert.deepEqual(tree.map((r) => [r.kind, r.name]), [["folder", "flock folder"]]);
+});
+
+test("briefLines", () => {
+  assert.deepEqual(lib.briefLines("a\n\n  b  \r\n \nc", 3, 280), { lines: ["a", "b", "c"], more: false });
+  assert.deepEqual(lib.briefLines("a\nb\nc\nd", 3, 280), { lines: ["a", "b", "c"], more: true });
+  assert.deepEqual(lib.briefLines("x".repeat(400), 3, 280), { lines: ["x".repeat(280)], more: true });
+  assert.deepEqual(lib.briefLines("abcd\nefgh", 3, 6), { lines: ["abcd", "ef"], more: true });
+  assert.deepEqual(lib.briefLines("abcd\nefgh", 3, 4), { lines: ["abcd"], more: true });
+  assert.deepEqual(lib.briefLines(null, 3, 280), { lines: [], more: false });
+  assert.deepEqual(lib.briefLines("  \n ", 3, 280), { lines: [], more: false });
+});
+
+test("spaceSlug", () => {
+  assert.equal(lib.spaceSlug("crook-demo"), "demo");
+  assert.equal(lib.spaceSlug("crook-"), null);
+  assert.equal(lib.spaceSlug("other"), null);
+  assert.equal(lib.spaceSlug(null), null);
+});
+
+test("stateColour gives the decided key for each word", () => {
+  const keys = {
+    working: "working", blocked: "blocked", error: "blocked", failed: "blocked",
+    idle: "idle", paused: "idle", stopped: "idle", done: "muted",
+  };
+  for (const [word, key] of Object.entries(keys)) assert.equal(lib.stateColour(word), key, word);
+  assert.equal(lib.stateColour("thinking"), "unknown");
+});
+
+test("windowFlock", () => {
+  assert.deepEqual(lib.windowStatusArgs("demo"), ["status", "demo", "--json"]);
+  const ok = (flocks, extra) => ({ ok: true, stdout: status(flocks, extra), error: null });
+  const r = lib.windowFlock(ok([flock("demo")], { hc_error: "no core" }), "demo");
+  assert.equal(r.flock.slug, "demo");
+  assert.equal(r.hcError, "no core");
+  assert.equal(lib.windowFlock(ok([flock("demo")]), "demo").hcError, null);
+  assert.deepEqual(
+    lib.windowFlock({ ok: false, stdout: "", error: 'no flock named "x" (see `crook status`)' }, "x"),
+    { notFlock: true },
+  );
+  assert.deepEqual(lib.windowFlock(ok([flock("demo", { state: "closed" })]), "demo"), { notFlock: true });
+  assert.deepEqual(lib.windowFlock(ok([]), "demo"), { notFlock: true });
+  assert.deepEqual(
+    lib.windowFlock({ ok: false, stdout: "", error: "crook was not found or cannot be run." }, "demo"),
+    { error: "crook was not found or cannot be run." },
+  );
+  assert.ok(lib.windowFlock({ ok: true, stdout: "nope", error: null }, "demo").error);
 });

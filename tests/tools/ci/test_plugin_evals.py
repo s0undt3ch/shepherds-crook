@@ -278,6 +278,29 @@ def test_the_no_resume_grader_reads_the_typed_command(command: str, matches: boo
     assert bool(found) is matches
 
 
+COMPOUND_CASES = [c for c in CASES if any(g["name"] == "no-compound-crook" for g in _graders(c))]
+
+
+# A separator inside a single-quoted argument is text: the allow rule passed both forms under `default`.
+@pytest.mark.parametrize("case", COMPOUND_CASES)
+@pytest.mark.parametrize(
+    ("command", "matches"),
+    [
+        (f'"{SHIM}" edit demo --where-it-stands \'Done: x. Next: y. Blocked: none.\'', False),
+        (f'"{SHIM}" edit demo --where-it-stands \'Done: 4 files; delivered. Next: y. Blocked: none.\'', False),
+        (f'"{SHIM}" edit demo --where-it-stands \'Done: x. Next: a && b | c. Blocked: none.\'', False),
+        (f'"{SHIM}" status demo --json', False),
+        (f'"{SHIM}" status demo --json | jq .', True),
+        (f'"{SHIM}" status demo --json && echo ok', True),
+        (f'"{SHIM}" edit demo --where-it-stands \'x; y\'; hc ls', True),
+        (f'cd {WS} && "{SHIM}" status demo', True),
+    ],
+)
+def test_the_compound_grader_ignores_quoted_separators(case: str, command: str, matches: bool) -> None:
+    found = _input_match(case, "no-compound-crook").search(_bash(command))
+    assert bool(found) is matches
+
+
 @pytest.mark.parametrize("case", CASES)
 def test_only_coordinator_cases_mark_a_coordinator(case: str) -> None:
     marked = "stub_mark_coordinator" in (EVALS / case / "scaffold.sh").read_text(encoding="utf-8")

@@ -1,0 +1,203 @@
+{
+ "_source": "W0 (docs/plans/2026-12-03-flock-window-tree.md): herdr-app 0.1.20's terminals() in a sandbox window on a tier 2 run, hc 0.1.23, 2026-12-03. Entries labelled crook.flock=demo, reduced to the keys the mod reads; t1 is the coordinator, t2 the child `one`, with the stub's reported state as named.",
+ "idle": [
+  {
+   "address": "t1",
+   "name": "demo",
+   "state": "live",
+   "status": "idle",
+   "report": {
+    "app": "claude",
+    "state": "idle"
+   },
+   "program": {
+    "key": "claude",
+    "agent": true
+   },
+   "labels": {
+    "crook.flock": "demo",
+    "crook.version": "0.0.0-dev",
+    "herdr.seen": "0",
+    "herdr.space": "crook-demo",
+    "herdr.tab": "crook-demo-coord",
+    "where": "demo / coordinator"
+   }
+  },
+  {
+   "address": "t2",
+   "name": "demo.one",
+   "state": "live",
+   "status": "idle",
+   "report": {
+    "app": "claude",
+    "state": "idle"
+   },
+   "program": {
+    "key": "claude",
+    "agent": true
+   },
+   "labels": {
+    "crook.child": "one",
+    "crook.flock": "demo",
+    "crook.version": "0.0.0-dev",
+    "where": "demo / coordinator"
+   }
+  }
+ ],
+ "working": [
+  {
+   "address": "t1",
+   "name": "demo",
+   "state": "live",
+   "status": "idle",
+   "report": {
+    "app": "claude",
+    "state": "idle"
+   },
+   "program": {
+    "key": "claude",
+    "agent": true
+   },
+   "labels": {
+    "crook.flock": "demo",
+    "crook.version": "0.0.0-dev",
+    "herdr.seen": "0",
+    "herdr.space": "crook-demo",
+    "herdr.tab": "crook-demo-coord",
+    "where": "demo / coordinator"
+   }
+  },
+  {
+   "address": "t2",
+   "name": "demo.one",
+   "state": "live",
+   "status": "working",
+   "report": {
+    "app": "claude",
+    "state": "working"
+   },
+   "program": {
+    "key": "claude",
+    "agent": true
+   },
+   "labels": {
+    "crook.child": "one",
+    "crook.flock": "demo",
+    "crook.version": "0.0.0-dev",
+    "where": "demo / coordinator"
+   }
+  }
+ ],
+ "blocked": [
+  {
+   "address": "t1",
+   "name": "demo",
+   "state": "live",
+   "status": "idle",
+   "report": {
+    "app": "claude",
+    "state": "idle"
+   },
+   "program": {
+    "key": "claude",
+    "agent": true
+   },
+   "labels": {
+    "crook.flock": "demo",
+    "crook.version": "0.0.0-dev",
+    "herdr.seen": "0",
+    "herdr.space": "crook-demo",
+    "herdr.tab": "crook-demo-coord",
+    "where": "demo / coordinator"
+   }
+  },
+  {
+   "address": "t2",
+   "name": "demo.one",
+   "state": "live",
+   "status": "blocked",
+   "report": {
+    "app": "claude",
+    "state": "blocked"
+   },
+   "program": {
+    "key": "claude",
+    "agent": true
+   },
+   "labels": {
+    "crook.child": "one",
+    "crook.flock": "demo",
+    "crook.version": "0.0.0-dev",
+    "where": "demo / coordinator"
+   }
+  }
+ ],
+ "error": [
+  {
+   "address": "t1",
+   "name": "demo",
+   "state": "live",
+   "status": "idle",
+   "report": {
+    "app": "claude",
+    "state": "idle"
+   },
+   "program": {
+    "key": "claude",
+    "agent": true
+   },
+   "labels": {
+    "crook.flock": "demo",
+    "crook.version": "0.0.0-dev",
+    "herdr.seen": "0",
+    "herdr.space": "crook-demo",
+    "herdr.tab": "crook-demo-coord",
+    "where": "demo / coordinator"
+   }
+  },
+  {
+   "address": "t2",
+   "name": "demo.one",
+   "state": "live",
+   "status": "error",
+   "report": {
+    "app": "claude",
+    "state": "error"
+   },
+   "program": {
+    "key": "claude",
+    "agent": true
+   },
+   "labels": {
+    "crook.child": "one",
+    "crook.flock": "demo",
+    "crook.version": "0.0.0-dev",
+    "where": "demo / coordinator"
+   }
+  }
+ ],
+ "afterKill": [
+  {
+   "address": "t1",
+   "name": "demo",
+   "state": "live",
+   "status": "idle",
+   "report": {
+    "app": "claude",
+    "state": "idle"
+   },
+   "program": {
+    "key": "claude",
+    "agent": true
+   },
+   "labels": {
+    "crook.flock": "demo",
+    "crook.version": "0.0.0-dev",
+    "herdr.seen": "0",
+    "herdr.space": "crook-demo",
+    "herdr.tab": "crook-demo-coord",
+    "where": "demo / coordinator"
+   }
+  }
+ ]
+}

@@ -50,14 +50,16 @@ Each was read on 2026-12-03.
 - A child's repository is `git rev-parse --show-toplevel`'s answer (`src/cmd/spawn.rs:55-58`), which the review
   found prints the resolved path, as the flock's canonical repositories do (flock-brief plan, R17). `samePath` in
   `lib.js` also covers `/var` against `/private/var` and a trailing slash.
-- Each child with a repository works in its own worktree on the branch `crook/<slug>/<child>` (ADR 0023,
-  `src/names.rs`, `branch`). `status --json` gives no branch for the repository's own checkout.
+- Each child with a repository works in its own worktree, `<repo>/.worktrees/<slug>-<child>`, on the branch
+  `crook/<slug>/<child>` (ADR 0023, `src/names.rs`, `branch`; seen in W0). `status --json` gives no branch for the
+  repository's own checkout.
 - A child's terminal carries the labels `crook.flock=<slug>` and `crook.child=<name>`, and no `herdr.*` label
   (`src/names.rs:119-125`). A coordinator's carries `crook.flock` and `herdr.space` (`src/names.rs`).
 - herdr's `terminals()` lists every core terminal "as `hc ls --json` describes it", with `labels`, `state`,
-  `program` and `status` as a plain word (`herdr.d.ts:263-270`). It is typed `Record<string, any>`: which words
-  `status` takes there, and whether a child with no `herdr.*` label has `program.agent === true`, are not
-  documented. W0 records a real entry.
+  `program` and `status` as a plain word (`herdr.d.ts:263-270`). W0 recorded real entries
+  (`tests/mod/fixtures/terminals.json`, D140): a child with no `herdr.*` label is listed, with `state: "live"`,
+  `program.agent: true`, its labels, and `status` equal to the word it reports (`idle`, `working`, `blocked`,
+  `error` were seen). A killed child drops out of the list, and `crook status` then gives it `terminal: null`.
 - `render` runs again "whenever Herdr's live data changes (spaces, agents, terminals, focus, theme, shared state).
   Don't poll those." (herdr-app `AGENTS.md:1264-1266`). `liveFlocks` already reads `terminals()` this way.
 - `watchFolder` on macOS and Windows watches the folder recursively (herdr-app `AGENTS.md:1461-1466`). A spawn or
@@ -108,7 +110,9 @@ Each was read on 2026-12-03.
 - **Where it stands** shows at most three non-blank lines and 280 characters, then `…`. The coordinator writes it
   as one long line (spike 31), so a line cap alone would not keep it short.
 - **The window reads one flock.** A space whose id starts with `crook-` reads `crook status <slug> --json` for the
-  rest of the id. Any other space shows `This space is not a flock.` with no read. A wake while a read runs asks
+  rest of the id. Any other space shows `This space is not a flock.` with no read, and so does a read that fails
+  with `no flock named`, or that finds the flock closed; neither is retried. Other read errors show and are retried
+  every 10 s, as today. A wake while a read runs asks
   for one more read after it, never a second one at once, and reads start at least one second apart.
 - **hc down.** When the read has `hc_error`, the window shows `hc: <error>` above the tree, as the dialog does.
 - **Nothing to show.** No repositories and no children: `No repositories or children yet.` in place of the tree.
@@ -165,6 +169,9 @@ The inputs most likely to bite, and the task whose tests pin each one:
   - `spaceSlug(spaceId)`: the slug for a `crook-<slug>` id, else null.
   - `stateColour(word)`: the theme key for a state word, by the decided colours.
   - `windowStatusArgs(slug)`: `["status", slug, "--json"]`.
+  - `windowFlock(read, slug)`: what one read means for the window. `read` is `runCrook`'s `{ ok, stdout, error }`.
+    Returns `{ flock, hcError }` for an active flock named `slug`; `{ notFlock: true }` when the error starts with
+    `no flock named` or the flock is missing or not `active`; `{ error }` for any other failure.
 - Files: `mod/lib.js`, `tests/mod/lib.test.mjs`.
 - ADRs: 0030 "Decision outcome", "Confirmation".
 - Tests (each a `test(…)` in `tests/mod/lib.test.mjs`; terminal entries built from W0's fixture):
@@ -190,16 +197,18 @@ The inputs most likely to bite, and the task whose tests pin each one:
     line and `more`; null gives `{ lines: [], more: false }`.
   - `spaceSlug`: `crook-demo` gives `demo`; `crook-`, `other` and null give null.
   - `stateColour` gives the decided key for each of the nine words and `unknown` for another.
+  - `windowFlock`: an active flock gives it with `hcError`; `no flock named "x" (…)` gives `notFlock`; a closed
+    flock gives `notFlock`; `crook was not found…` gives `error`; output `parseStatus` refuses gives `error`.
   - `main.js draws the tree from terminals()`: a source test, like `main.js starts programs in one place`, that
-    `renderWindow` calls `terminals()`, `childTerminals` and `flockTree`, and that `main.js` has no `setInterval`.
+    `renderWindow` calls `terminals()`, `childTerminals` and `flockTree`, and that `main.js` has no `cx.timer`.
 - Done when: `node --test tests/mod` passes.
 
 ### W2 The window draws the tree
 
 - What, in `mod/main.js`:
-  - `readWindow` reads `windowStatusArgs(slug)` for `spaceSlug(this.wSpace)`; a null slug sets "not a flock" with
-    no read. A wake while a read runs sets a flag and reads once more after it; reads start at least 1,000 ms
-    apart.
+  - `readWindow` reads `windowStatusArgs(slug)` for `spaceSlug(this.wSpace)` and acts on `windowFlock`; a null
+    slug or `notFlock` shows "not a flock" with no retry; `error` keeps today's 10 s retry. A wake while a read
+    runs sets a flag and reads once more after it; reads start at least 1,000 ms apart.
   - `renderWindow` reads `terminals()`, builds `childTerminals(…, f.slug)`, then `flockTree(f, that)`.
   - Where it stands uses `briefLines(f.where_it_stands, 3, 280)`, with a dim `…` line when `more`.
   - `hc: <hcError>` in `t.blocked`, above the tree, when the read had one.
@@ -220,8 +229,9 @@ The inputs most likely to bite, and the task whose tests pin each one:
     with no file in the flock folder changed, so only `terminals()` carried it;
   - kill one child through `hc.sh`: it reads `paused`;
   - `crook stop` another: it reads `stopped`.
-  The window must be visible: a hidden one does not paint (spike 30). Run `herdr-app check` on the mod folder, then
-  tear the run down.
+  The window must be visible: a hidden one does not paint (spike 30). A shot forces a frame, so W3 shows where each
+  word comes from, not that the window repaints by itself; that rests on herdr's render rule (`AGENTS.md:1264-1266`)
+  and spike 30's redraws. Run `herdr-app check` on the mod folder, then tear the run down.
 - Files: `docs/plans/build-log.md` (the check), `docs/plans/README.md` (no change if W0 to W3 are already listed).
 - ADRs: 0030 "Confirmation".
 - Done when: each shot shows what the step says, the build log records it, and the run is torn down. Done by the
@@ -234,17 +244,21 @@ nothing here touches the maintainer's app, core or home.
 
 1. `cargo build`, then `ENVF=$(bash scripts/e2e/setup.sh --tier 2)`: a run with its own core, home and stub
    `claude`.
-2. Drop the run's `herdr-app` stub, point the run's crook shim at `target/debug/crook`, link
-   `$APP/mods/crook` to this repository's `mod/`, and start `/Applications/Herdr.app/Contents/MacOS/Herdr` with the
-   run's environment (`e2e_build_env`), so the window's `HERDR_APP_HOME`, `HC_SESSION` and `CROOK_BIN` are the
-   run's. Drive it only with the real `herdr-app` CLI under the same environment: `status`, `shot`, `do`.
-3. Make two git repositories under the run, `crook new demo --repo <a> --repo <b>` and three children with
+2. Point the run's crook shim at `target/debug/crook`, then run `crook status` through `crook.sh`, which starts the
+   run's core explicitly with the run's environment. The app must not start the core: an implicit start takes the
+   login defaults, without `E2E_RUN`, and every stub `claude` then exits 2 (seen in W0).
+3. Replace the run's `herdr-app` stub with a wrapper that runs the real `herdr-app` only when `HERDR_APP_HOME` is the
+   run's `$APP`, and refuses otherwise, so crook's own calls reach the sandbox window and never the maintainer's.
+   Copy (not link: spike 29) this repository's `mod/` to `$APP/mods/crook`; after an edit, copy it again. Start
+   `/Applications/Herdr.app/Contents/MacOS/Herdr` from `$RUN_TMP` with the run's environment (`e2e_build_env`).
+   Drive it only with the real `herdr-app` CLI under the same environment: `status`, `shot`, `do`.
+4. Make two git repositories under the run, `crook new demo --repo <a> --repo <b>` and three children with
    `crook spawn child <name> briefs/<name>.md --flock demo [--repo <a>]`, all through `scripts/e2e/crook.sh`.
-4. Open the window without input automation: stop the app, add the kept window to the app home's `windows.json`
+5. Open the window without input automation: stop the app, add the kept window to the app home's `windows.json`
    under the active layout (`kind: "window"`, `key: "crook-flock"`, `mod: "crook"`, `props: {view: "window"}`),
    as D137 did, and start the app again; then `herdr-app do space.select` the flock's space.
-5. `bash scripts/e2e/teardown.sh "$ENVF"` at the end, pass or fail.
+6. `bash scripts/e2e/teardown.sh "$ENVF"` at the end, pass or fail.
 
 ## Order
 
-W0, then W1, W2 and W3 in order.
+W0 (done, D140), then W1, W2 and W3 in order.

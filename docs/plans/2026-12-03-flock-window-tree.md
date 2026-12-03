@@ -261,4 +261,4 @@ nothing here touches the maintainer's app, core or home.
 
 ## Order
 
-W0 (done, D140), then W1, W2 and W3 in order.
+W0 (done, D140), then W1, W2 and W3 in order. All four are done: W1 `64bf643`, `ec8d89d`; W2 `b064268`; W3 D141.

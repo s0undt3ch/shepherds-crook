@@ -137,6 +137,7 @@ export default class Flocks extends View {
     this.wError = "";
     this.error = "";
     this.wHcError = null;
+    this.wSeen = false; // terminals() has shown this flock since the space changed
     this.wRead = 0; // bumped on a space change, so an answer for the old space is dropped
     this.wBusy = false;
     this.wAgain = false; // a wake came while a read ran: read once more after it
@@ -915,6 +916,7 @@ export default class Flocks extends View {
       this.wFlock = null;
       this.wError = "";
       this.wHcError = null;
+      this.wSeen = false;
       this.wRead++;
       if (space !== null) this.readWindow(cx);
     }
@@ -926,7 +928,9 @@ export default class Flocks extends View {
     if (!f) return frame().child(div().text_color(t.dim).child("This space is not a flock."));
     const lines = (text) => text.split(/\r?\n/).map((l) => div().min_h(16).child(l));
     const stands = briefLines(f.where_it_stands, 3, 280);
-    const rows = flockTree(f, childTerminals(terminals(), f.slug));
+    const live = childTerminals(terminals(), f.slug, this.wSeen);
+    this.wSeen = live.seen;
+    const rows = flockTree(f, live);
     const childRow = (c, i) =>
       h_flex().id(`crook-win-child-${i}`).pl(14).gap(8).items_center()
         .child(div().flex_1().min_w(0).truncate().child([c.name, c.model, c.branch].filter(Boolean).join(" · ")))
@@ -968,7 +972,7 @@ export default class Flocks extends View {
           .when(Boolean(f.where_it_stands), (el) => el.child(section("Where it stands", v_flex().children([...stands.lines.map((l) => div().min_h(16).child(l)), ...(stands.more ? [div().text_color(t.dim).child("…")] : [])]))))
           .when(empty, (el) => el.child(div().text_color(t.dim).child("No brief yet. Edit it in the Flocks dialog.")))
           .when(f.links.length > 0, (el) => el.child(section("Links", v_flex().children(f.links.map(link)))))
-          .when(Boolean(this.wHcError), (el) => el.child(div().text_color(t.blocked).child(`hc: ${this.wHcError}`)))
+          .when(Boolean(this.wHcError) && !live.seen, (el) => el.child(div().text_color(t.blocked).child(`hc: ${this.wHcError}`)))
           .when(rows.length > 0, (el) => el.child(section("Repositories and children", v_flex().gap(4).children(rows.map(treeRow)))))
           .when(rows.length === 0, (el) => el.child(div().text_color(t.dim).child("No repositories or children yet."))),
       )

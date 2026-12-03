@@ -335,6 +335,7 @@ test("main.js draws the tree from terminals()", () => {
   const render = main.slice(main.indexOf("renderWindow(cx) {"), main.indexOf("  render(cx) {"));
   assert.match(render, /\bterminals\(\)/);
   assert.match(render, /childTerminals\(/);
+  assert.match(render, /this\.wSeen = /);
   assert.match(render, /flockTree\(/);
   // The dialog's focus nudge uses cx.timer (line 314); the window's functions must not.
   const windowCode = main.slice(main.indexOf("  initWindow() {"), main.indexOf("  showFlockWindow() {")) + render;
@@ -580,6 +581,16 @@ test("childState trusts terminals() once it sees the flock", () => {
   assert.equal(lib.childState(kid({ terminal: { state: "working" } }), shellOnly), "paused");
 });
 
+test("childTerminals keeps trusting terminals() once the flock was seen", () => {
+  const gone = lib.childTerminals([], "demo", true);
+  assert.equal(gone.seen, true);
+  assert.equal(lib.childState(kid({ terminal: { state: "working" } }), gone), "paused");
+  assert.equal(lib.childTerminals([coordinator], "demo", false).seen, true);
+  const reset = lib.childTerminals([], "demo", false);
+  assert.equal(reset.seen, false);
+  assert.equal(lib.childState(kid({ terminal: { state: "working" } }), reset), "working");
+});
+
 test("childState falls back to crook status when terminals() never saw the flock", () => {
   const unseen = { seen: false, live: new Map() };
   assert.equal(lib.childState(kid({ terminal: { state: "blocked" } }), unseen), "blocked");
@@ -685,4 +696,8 @@ test("windowFlock", () => {
     { error: "crook was not found or cannot be run." },
   );
   assert.ok(lib.windowFlock({ ok: true, stdout: "nope", error: null }, "demo").error);
+  assert.deepEqual(
+    lib.windowFlock({ ok: false, stdout: "", error: 'invalid slug "A b": use lowercase letters' }, "A b"),
+    { notFlock: true },
+  );
 });

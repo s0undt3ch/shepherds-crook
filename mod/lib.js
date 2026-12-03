@@ -298,10 +298,11 @@ const urgency = (word) => {
   return i === -1 ? URGENCY.length : i;
 };
 
-// What herdr's `terminals()` says about one flock's children. `seen`: any terminal carries this flock's label.
+// What herdr's `terminals()` says about one flock's children. `seen`: any terminal carries this flock's label, or an earlier call (`wasSeen`)
+// saw one: a killed terminal leaves `terminals()` entirely, and then the last `crook status` word is stale.
 // `live`: child name to status word, for live agent terminals; the most urgent word wins when two share a name.
-export function childTerminals(terminals, slug) {
-  let seen = false;
+export function childTerminals(terminals, slug, wasSeen = false) {
+  let seen = wasSeen;
   const live = new Map();
   for (const t of terminals ?? []) {
     const labels = t?.labels;
@@ -389,7 +390,8 @@ export const windowStatusArgs = (slug) => ["status", slug, "--json"];
 // What one `runCrook` read means for the Flock window.
 export function windowFlock(read, slug) {
   if (!read.ok) {
-    return read.error.startsWith("no flock named") ? { notFlock: true } : { error: read.error };
+    return read.error.startsWith("no flock named") || read.error.startsWith("invalid slug ")
+      ? { notFlock: true } : { error: read.error };
   }
   const parsed = parseStatus(read.stdout);
   if (parsed.error) return { error: parsed.error };

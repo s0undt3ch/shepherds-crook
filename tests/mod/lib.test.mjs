@@ -330,6 +330,17 @@ test("main.js starts programs in one place, through the shim", () => {
   assert.equal(lib.CROOK_TIMEOUT_MS, 120_000);
 });
 
+test("main.js draws the tree from terminals()", () => {
+  const main = readFileSync(join(root, "mod", "main.js"), "utf8");
+  const render = main.slice(main.indexOf("renderWindow(cx) {"), main.indexOf("  render(cx) {"));
+  assert.match(render, /\bterminals\(\)/);
+  assert.match(render, /childTerminals\(/);
+  assert.match(render, /flockTree\(/);
+  // The dialog's focus nudge uses cx.timer (line 314); the window's functions must not.
+  const windowCode = main.slice(main.indexOf("  initWindow() {"), main.indexOf("  showFlockWindow() {")) + render;
+  assert.ok(!/cx\.timer/.test(windowCode), "the window must have no timer");
+});
+
 test("mod.json has the shape the plan sets", () => {
   const mod = JSON.parse(readFileSync(join(root, "mod", "mod.json"), "utf8"));
   assert.equal(mod.place, "none");

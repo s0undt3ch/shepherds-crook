@@ -45,8 +45,9 @@ does, and has Cancel and "Close flock".
   stderr, without its `warning:` prefix; other warnings are ignored.
 - "Show flock window" in Properties closes the dialog and opens the Flock window: a 380 px window overlay (kind
   `window`, key `crook-flock`, `keep: true`). It shows the focused space's flock: slug, What, Why, Where it stands,
-  Links and Repositories, or "No brief yet" when all three texts are empty. Its Edit… opens that flock's
-  Properties, and × closes it. It takes no keyboard and redraws when something in the flock's folder changes.
+  Links and the repository tree (each repository with its children, their state and branch), or "No brief yet"
+  when all three texts are empty. It reads that one flock with `crook status <slug> --json`. Its Edit… opens that
+  flock's Properties, and × closes it. It takes no keyboard and redraws when something in the flock's folder changes.
 - The footer adds "Run `crook setup` to update this dialog." when `mods/crook/.crook-version` differs from the
   binary's version.
 

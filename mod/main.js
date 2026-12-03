@@ -1,5 +1,5 @@
 // The Flocks dialog: list, start, open and close crook flocks. Every step is a crook call (ADR 0020), and
-// crook's own error text is what the dialog shows. It draws no flock tree (ADR 0021).
+// crook's own error text is what the dialog shows. Only the Flock window draws a tree (ADR 0030).
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
@@ -23,6 +23,13 @@ import {
   standsLine,
   openUrlArgv,
   flockForSpace,
+  spaceSlug,
+  windowStatusArgs,
+  windowFlock,
+  childTerminals,
+  flockTree,
+  briefLines,
+  stateColour,
   linkLabel,
   checkLink,
   samePath,
@@ -32,6 +39,7 @@ import {
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const SPACE_WAIT_MS = 10_000;
 const WINDOW_RETRY_MS = 10_000;
+const WINDOW_READ_GAP_MS = 1_000;
 
 // The only place the mod starts a program. Returns { ok, stdout, stderr, error }.
 async function runCrook(args) {
@@ -128,38 +136,68 @@ export default class Flocks extends View {
     this.wLoaded = false;
     this.wError = "";
     this.error = "";
-    this.wRead = 0;
+    this.wHcError = null;
+    this.wRead = 0; // bumped on a space change, so an answer for the old space is dropped
+    this.wBusy = false;
+    this.wAgain = false; // a wake came while a read ran: read once more after it
+    this.wStart = 0;
+    this.wLast = 0;
     this.wFolder = null; // the folder under watch
     this.wWatch = null;
     this.wLoop = 0;
   }
 
-  // Re-read status and find the focused space's flock. A late answer from an older read is dropped.
+  // Read the focused space's flock. One read runs at a time, at least WINDOW_READ_GAP_MS apart; a wake meanwhile
+  // asks for one more after it.
   readWindow(cx) {
     if (checking()) return;
-    const id = ++this.wRead;
+    if (this.wBusy) {
+      this.wAgain = true;
+      return;
+    }
+    this.wBusy = true;
+    const start = ++this.wStart;
     cx.spawn(async (cx) => {
-      let status;
+      let retry = false;
       try {
-        status = await readStatus();
-      } catch (thrown) {
-        status = { error: String(thrown?.message ?? thrown) };
+        do {
+          this.wAgain = false;
+          const wait = this.wLast + WINDOW_READ_GAP_MS - Date.now();
+          if (wait > 0) await cx.sleep(wait);
+          this.wLast = Date.now();
+          const id = this.wRead;
+          const slug = spaceSlug(this.wSpace);
+          let got;
+          if (slug === null) {
+            got = { notFlock: true };
+          } else {
+            try {
+              got = windowFlock(await runCrook(windowStatusArgs(slug)), slug);
+            } catch (thrown) {
+              got = { error: String(thrown?.message ?? thrown) };
+            }
+          }
+          if (id !== this.wRead) continue;
+          retry = Boolean(got.error);
+          if (got.error) {
+            this.wError = got.error;
+          } else {
+            this.wError = "";
+            this.wFlock = got.flock ?? null;
+            this.wHcError = got.hcError ?? null;
+            this.wLoaded = true;
+            this.watchFlock(this.wFlock?.folder ?? null, cx);
+          }
+          cx.notify();
+        } while (this.wAgain && !checking());
+      } finally {
+        this.wBusy = false;
       }
-      if (id !== this.wRead) return;
-      if (status.error) {
-        this.wError = status.error;
-        cx.notify();
-        // Nothing else would wake the window: try again while reads fail. A newer read or a space change drops this.
+      // Nothing else would wake the window: try again while reads fail. A newer read or a space change drops this.
+      if (retry && !this.wAgain) {
         await cx.sleep(WINDOW_RETRY_MS);
-        if (id === this.wRead) this.readWindow(cx);
-        return;
-      } else {
-        this.wError = "";
-        this.wFlock = flockForSpace(this.wSpace, status.flocks);
-        this.wLoaded = true;
-        this.watchFlock(this.wFlock?.folder ?? null, cx);
+        if (start === this.wStart && !this.wBusy) this.readWindow(cx);
       }
-      cx.notify();
     });
   }
 
@@ -876,6 +914,8 @@ export default class Flocks extends View {
       this.wLoaded = false;
       this.wFlock = null;
       this.wError = "";
+      this.wHcError = null;
+      this.wRead++;
       if (space !== null) this.readWindow(cx);
     }
     const hold = (el) => el.on_mouse_down("left", (_e, cx) => cx.stop_propagation());
@@ -885,6 +925,22 @@ export default class Flocks extends View {
     if (space === null || !this.wLoaded) return frame().child(div().text_color(t.dim).child("…"));
     if (!f) return frame().child(div().text_color(t.dim).child("This space is not a flock."));
     const lines = (text) => text.split(/\r?\n/).map((l) => div().min_h(16).child(l));
+    const stands = briefLines(f.where_it_stands, 3, 280);
+    const rows = flockTree(f, childTerminals(terminals(), f.slug));
+    const childRow = (c, i) =>
+      h_flex().id(`crook-win-child-${i}`).pl(14).gap(8).items_center()
+        .child(div().flex_1().min_w(0).truncate().child([c.name, c.model, c.branch].filter(Boolean).join(" · ")))
+        .child(div().flex_none().text_color(t[stateColour(c.state)]).child(c.state));
+    const treeRow = (r, i) =>
+      v_flex().id(`crook-win-repo-${i}`).gap(1)
+        .child(
+          h_flex().gap(6).items_center()
+            .child(div().flex_none().max_w(140).truncate().font_semibold().child(r.name))
+            .child(div().flex_1().min_w(0).truncate().text_ellipsis_start().text_color(t.dim).child(r.path))
+            .when(!r.listed, (el) => el.child(div().flex_none().text_color(t.dim).child("not listed"))),
+        )
+        .when(r.children.length === 0, (el) => el.child(div().pl(14).text_color(t.dim).child("no children")))
+        .children(r.children.map(childRow));
     const section = (name, body) =>
       v_flex().flex_none().gap(2).child(div().text_size(11).text_color(t.dim).child(name)).child(body);
     const link = (l, i) =>
@@ -909,10 +965,12 @@ export default class Flocks extends View {
         v_flex().id("crook-win-body").min_h(0).gap(8).overflow_y_scrollbar()
           .when(Boolean(f.what), (el) => el.child(section("What", v_flex().children(lines(f.what)))))
           .when(Boolean(f.why), (el) => el.child(section("Why", v_flex().children(lines(f.why)))))
-          .when(Boolean(f.where_it_stands), (el) => el.child(section("Where it stands", v_flex().children(lines(f.where_it_stands)))))
+          .when(Boolean(f.where_it_stands), (el) => el.child(section("Where it stands", v_flex().children([...stands.lines.map((l) => div().min_h(16).child(l)), ...(stands.more ? [div().text_color(t.dim).child("…")] : [])]))))
           .when(empty, (el) => el.child(div().text_color(t.dim).child("No brief yet. Edit it in the Flocks dialog.")))
           .when(f.links.length > 0, (el) => el.child(section("Links", v_flex().children(f.links.map(link)))))
-          .when(f.repos.length > 0, (el) => el.child(section("Repositories", v_flex().children(f.repos.map((r) => div().truncate().text_color(t.muted).child(r)))))),
+          .when(Boolean(this.wHcError), (el) => el.child(div().text_color(t.blocked).child(`hc: ${this.wHcError}`)))
+          .when(rows.length > 0, (el) => el.child(section("Repositories and children", v_flex().gap(4).children(rows.map(treeRow)))))
+          .when(rows.length === 0, (el) => el.child(div().text_color(t.dim).child("No repositories or children yet."))),
       )
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)));
   }

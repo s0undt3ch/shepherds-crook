@@ -112,7 +112,8 @@ export default class Flocks extends View {
     const at = focused();
     this.spaceId = at?.space ?? null;
     const space = spaces().find((s) => s.id === this.spaceId);
-    // The space's own folder, not the terminal's cwd: a cd into a subfolder or a remote path would be refused.
+    // The space's own folder, not the terminal's cwd, which may have moved to another repository. A remote space's
+    // folder is on another machine, so it offers none.
     this.spaceFolder = space ? (space.machine ? null : space.folder || at?.cwd || null) : at?.cwd || null;
     this.handle = cx.focus_handle();
     this.handle.focus();

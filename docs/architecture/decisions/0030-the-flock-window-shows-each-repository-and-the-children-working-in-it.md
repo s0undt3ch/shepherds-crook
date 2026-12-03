@@ -1,7 +1,7 @@
 ---
 number: 30
 title: The Flock window shows each repository and the children working in it
-status: proposed
+status: accepted
 date: 2026-11-30
 decision-makers:
 - maintainer

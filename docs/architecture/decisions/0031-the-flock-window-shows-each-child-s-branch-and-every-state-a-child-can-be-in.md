@@ -1,7 +1,7 @@
 ---
 number: 31
 title: The Flock window shows each child's branch and every state a child can be in
-status: proposed
+status: accepted
 date: 2026-12-04
 decision-makers:
 - maintainer

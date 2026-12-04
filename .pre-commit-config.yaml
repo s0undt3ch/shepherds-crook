@@ -83,20 +83,49 @@ repos:
       # runs `claude plugin validate --strict` and the tag compatibility check (plugin-check job).
       - id: plugin-check
         name: Check the plugin files
-        entry: toolr ci plugin-check
+        entry: toolr pre-commit plugin-check
         language: system
         pass_filenames: false
-        files: ^(plugin/|tools/ci\.py$)
+        files: ^(plugin/|tools/precommit/plugin\.py$)
+
+      # The mod's files with no app: `mod.json`'s shape and that `lib.js` and the scripts are there.
+      - id: mod-check
+        name: Check the mod's files
+        entry: toolr pre-commit mod-check
+        language: system
+        pass_filenames: false
+        files: ^(mod/|tools/precommit/mod\.py$)
+
+      # Each mod script parses as an ES module, whatever the nearest package.json says.
+      - id: mod-syntax
+        name: node --check of the mod's scripts
+        entry: toolr pre-commit mod-syntax
+        language: system
+        files: ^mod/.*\.m?js$
+
+      # Every `exec` in the mod runs the crook shim or the link opener, and lib.js holds the exact shim (spike 33).
+      - id: mod-ast-grep
+        name: ast-grep rules on the mod
+        entry: toolr pre-commit mod-ast-grep
+        language: system
+        pass_filenames: false
+        files: ^(mod/.*\.m?js|tools/ast-grep/.*|tools/precommit/mod\.py)$
+
+      - id: ast-grep-test
+        name: ast-grep rule tests
+        entry: toolr pre-commit ast-grep-test
+        language: system
+        pass_filenames: false
+        files: ^(tools/ast-grep/|tools/precommit/mod\.py$)
 
       # Loads the mod once in herdr-app, on a temporary copy (the check writes into the folder it checks). It
-      # skips with a message when `herdr-app` is not installed; CI also sets SKIP for it (Q34). The checks
-      # that need no app (`toolr ci mod-check`) run in CI's `mod-check` job.
+      # skips with a message when `herdr-app` is not installed; CI also sets SKIP for it (Q34).
       - id: mod-herdr-check
         name: herdr-app check of the mod
-        entry: toolr ci mod-herdr-check
+        entry: toolr pre-commit mod-herdr-check
         language: system
         pass_filenames: false
-        files: ^(mod/|tools/ci\.py$)
+        files: ^(mod/|tools/precommit/mod\.py$)
 
       # Unit tests live in a `tests.rs` file next to their module (binary plan, "Crate and module layout").
       - id: no-inline-test-modules

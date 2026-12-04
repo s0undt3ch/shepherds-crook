@@ -46,21 +46,21 @@ def _commits(repo: Path, n: int) -> None:
 def test_with_no_tag_the_base_is_the_dated_fallback_and_every_commit_counts(repo: Path) -> None:
     _commits(repo, 3)
     major, minor, _ = TODAY_VERSION.split(".")
-    assert compute_dev_version(repo) == f"{major}.{minor}.1-dev3"
+    assert compute_dev_version(make_context(repo), repo) == f"{major}.{minor}.1-dev3"
 
 
 def test_after_a_final_tag_the_patch_goes_up(repo: Path) -> None:
     _commits(repo, 2)
     _git(repo, "tag", "v0.1.0")
     _commits(repo, 4)
-    assert compute_dev_version(repo) == "0.1.1-dev4"
+    assert compute_dev_version(make_context(repo), repo) == "0.1.1-dev4"
 
 
 def test_after_a_release_candidate_the_candidate_goes_up(repo: Path) -> None:
     _commits(repo, 1)
     _git(repo, "tag", "v0.1.0-rc.1")
     _commits(repo, 2)
-    assert compute_dev_version(repo) == "0.1.0-rc.2.dev2"
+    assert compute_dev_version(make_context(repo), repo) == "0.1.0-rc.2.dev2"
 
 
 def test_a_pull_request_adds_the_short_sha(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -69,14 +69,14 @@ def test_a_pull_request_adds_the_short_sha(repo: Path, monkeypatch: pytest.Monke
     _commits(repo, 1)
     monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
     sha = _git(repo, "rev-parse", "--short", "HEAD")
-    assert compute_dev_version(repo) == f"0.1.1-dev1+g{sha}"
+    assert compute_dev_version(make_context(repo), repo) == f"0.1.1-dev1+g{sha}"
 
 
 def test_a_tag_that_is_not_a_release_fails(repo: Path) -> None:
     _commits(repo, 1)
     _git(repo, "tag", "v1.2.3.dev1")
     with pytest.raises(ValueError, match="not a release version"):
-        compute_dev_version(repo)
+        compute_dev_version(make_context(repo), repo)
 
 
 @pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo is not installed")

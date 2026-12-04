@@ -66,7 +66,7 @@ def test_a_final_tag_on_another_branch_does_not_count(tmp_path: Path, repo: Path
     _git(repo, "tag", "-a", "-m", "t", "v0.1.0")
     _git(repo, "switch", "-q", "main")
     _commit(repo, "c")
-    assert final_tags(repo) == []
+    assert final_tags(make_context(repo), repo) == []
     assert _range(tmp_path, repo) == f"{CHANGELOG_BASE}..HEAD"
 
 

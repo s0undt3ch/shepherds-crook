@@ -99,7 +99,7 @@ jobs:
 
       # Shape, hooks, skill names and templates; with a tag, also the names the last release used.
       - name: Check the plugin files
-        run: toolr ci plugin-check --since-last-release
+        run: toolr pre-commit plugin-check --since-last-release
 
       # The Claude Code CLI needs Node 22 or newer. Installed from the committed lock file; its
       # native binary arrives by the package's postinstall, which `allowScripts` in
@@ -140,24 +140,15 @@ jobs:
       - name: Load shared env vars
         run: sed -n '/^[A-Z]/p' .github/env >> "$GITHUB_ENV"
 
-      - name: Setup ToolR
-        id: setup-toolr
-        uses: ./.github/actions/setup-toolr
-        with:
-          cache-prefix: ${{ env.CACHE_SEED }}|setup-toolr|mod-check
-
-      # Node and ast-grep come from mise.toml, so CI runs the same versions as a local `mise install`.
-      - name: Set up Node and ast-grep
+      # Node comes from mise.toml, so CI runs the same version as a local `mise install`. The mod's static
+      # checks (`mod-check`, `mod-syntax`, `mod-ast-grep`) are prek hooks, run by the pre-commit job.
+      - name: Set up Node
         uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: node ast-grep
+          install_args: node
           cache: true
-          cache_key_prefix: ${{ env.CACHE_SEED }}|mise|${{ env.MISE_VERSION }}|node-ast-grep|mod-check|${{ runner.os }}|${{ runner.arch }}
-
-      # Syntax of each script, the `mod.json` shape and the crook shim. herdr-app is not installed here.
-      - name: Check the mod files
-        run: toolr ci mod-check
+          cache_key_prefix: ${{ env.CACHE_SEED }}|mise|${{ env.MISE_VERSION }}|node|mod-check|${{ runner.os }}|${{ runner.arch }}
 
       # Coverage covers lib.js only: main.js imports `herdr`, which only the app provides, so no test loads it.
       # The status schema tests inside it skip until `schema/status.schema.json` exists.

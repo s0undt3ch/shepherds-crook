@@ -12,6 +12,7 @@ import pytest
 from toolr.testing import make_context
 from toolr.types import ResolvedPath
 
+from tests.tools.logs import errors
 from tools.ci import archive_check
 from tools.ci import check_archive
 from tools.ci import pack_archive
@@ -58,7 +59,7 @@ def binary(tmp_path: Path) -> Path:
 
 
 def test_stage_lays_out_the_archive(repo: Path, binary: Path, tmp_path: Path) -> None:
-    folder = stage_archive_folder(repo, binary, tmp_path / "out", version="0.0.0-ci", triple=TRIPLE)
+    folder = stage_archive_folder(make_context(repo), repo, binary, tmp_path / "out", version="0.0.0-ci", triple=TRIPLE)
     assert folder == tmp_path / "out" / BASE
     assert sorted(p.name for p in folder.iterdir()) == ["LICENSE", "README.md", "crook", "mod", "plugin"]
     assert (folder / "crook").stat().st_mode & 0o111
@@ -69,12 +70,12 @@ def test_stage_lays_out_the_archive(repo: Path, binary: Path, tmp_path: Path) ->
 
 @pytest.mark.parametrize("version", ["0.0.1-dev3", "0.1.1-dev0+gabc1234", "0.1.0-rc.2.dev5+g0123abcd"])
 def test_stage_takes_ci_dev_versions(repo: Path, binary: Path, tmp_path: Path, version: str) -> None:
-    folder = stage_archive_folder(repo, binary, tmp_path / "out", version=version, triple=TRIPLE)
+    folder = stage_archive_folder(make_context(repo), repo, binary, tmp_path / "out", version=version, triple=TRIPLE)
     assert folder.name == f"crook-{version}-{TRIPLE}"
 
 
 def test_stage_ships_only_what_git_tracks(repo: Path, binary: Path, tmp_path: Path) -> None:
-    folder = stage_archive_folder(repo, binary, tmp_path / "out", version="0.0.0-ci", triple=TRIPLE)
+    folder = stage_archive_folder(make_context(repo), repo, binary, tmp_path / "out", version="0.0.0-ci", triple=TRIPLE)
     shipped = sorted(str(p.relative_to(folder)) for p in folder.rglob("*") if not p.is_dir())
     assert shipped == [
         "LICENSE",
@@ -93,7 +94,7 @@ def test_stage_leaves_out_the_eval_suite(repo: Path, binary: Path, tmp_path: Pat
     (repo / "plugin/evals/child-writes-result/graders/check.md").write_text("g")
     (repo / "plugin/evals-notes.md").write_text("a sibling whose name only starts the same")
     _git(repo, "add", "plugin")
-    folder = stage_archive_folder(repo, binary, tmp_path / "out", version="0.0.0-ci", triple=TRIPLE)
+    folder = stage_archive_folder(make_context(repo), repo, binary, tmp_path / "out", version="0.0.0-ci", triple=TRIPLE)
     assert not (folder / "plugin/evals").exists()
     assert (folder / "plugin/evals-notes.md").is_file()
     assert (folder / "plugin/skills/a.md").is_file()
@@ -102,18 +103,18 @@ def test_stage_leaves_out_the_eval_suite(repo: Path, binary: Path, tmp_path: Pat
 def test_stage_refuses_a_tracked_symlink(repo: Path, binary: Path, tmp_path: Path) -> None:
     _git(repo, "add", "-f", "mod/leak")
     with pytest.raises(ValueError, match="symbolic link"):
-        stage_archive_folder(repo, binary, tmp_path / "out", version="0.0.0-ci", triple=TRIPLE)
+        stage_archive_folder(make_context(repo), repo, binary, tmp_path / "out", version="0.0.0-ci", triple=TRIPLE)
 
 
 def test_stage_refuses_outside_a_git_repository(repo: Path, binary: Path, tmp_path: Path) -> None:
     standalone = tmp_path / "plain"
     shutil.copytree(repo, standalone, symlinks=True, ignore=shutil.ignore_patterns(".git"))
     with pytest.raises(ValueError, match="cannot list"):
-        stage_archive_folder(standalone, binary, tmp_path / "out", version="0.0.0-ci", triple=TRIPLE)
+        stage_archive_folder(make_context(standalone), standalone, binary, tmp_path / "out", version="0.0.0-ci", triple=TRIPLE)
 
 
 def test_packing_is_reproducible(repo: Path, binary: Path, tmp_path: Path) -> None:
-    folder = stage_archive_folder(repo, binary, tmp_path / "out", version="0.0.0-ci", triple=TRIPLE)
+    folder = stage_archive_folder(make_context(repo), repo, binary, tmp_path / "out", version="0.0.0-ci", triple=TRIPLE)
     first = pack_archive(folder, tmp_path / "a", mtime=1_700_000_000).read_bytes()
     for path in folder.rglob("*"):
         path.touch()
@@ -125,15 +126,15 @@ def test_packing_is_reproducible(repo: Path, binary: Path, tmp_path: Path) -> No
 
 def test_stage_adds_the_changelog_when_present(repo: Path, binary: Path, tmp_path: Path) -> None:
     (repo / "CHANGELOG.md").write_text("log")
-    folder = stage_archive_folder(repo, binary, tmp_path / "out", version="1.2.3", triple=TRIPLE)
+    folder = stage_archive_folder(make_context(repo), repo, binary, tmp_path / "out", version="1.2.3", triple=TRIPLE)
     assert (folder / "CHANGELOG.md").read_text() == "log"
 
 
 def test_stage_replaces_an_earlier_staging(repo: Path, binary: Path, tmp_path: Path) -> None:
     out = tmp_path / "out"
-    first = stage_archive_folder(repo, binary, out, version="1.2.3", triple=TRIPLE)
+    first = stage_archive_folder(make_context(repo), repo, binary, out, version="1.2.3", triple=TRIPLE)
     (first / "stale").write_text("x")
-    stage_archive_folder(repo, binary, out, version="1.2.3", triple=TRIPLE)
+    stage_archive_folder(make_context(repo), repo, binary, out, version="1.2.3", triple=TRIPLE)
     assert not (first / "stale").exists()
 
 
@@ -154,12 +155,12 @@ def test_stage_refuses_a_broken_source(
     if missing:
         (repo / missing).unlink()
     with pytest.raises(ValueError, match=r"."):
-        stage_archive_folder(repo, binary, tmp_path / "out", version=version, triple=triple)
+        stage_archive_folder(make_context(repo), repo, binary, tmp_path / "out", version=version, triple=triple)
 
 
 def test_stage_refuses_a_missing_binary(repo: Path, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="does not exist"):
-        stage_archive_folder(repo, tmp_path / "nope", tmp_path / "out", version="1.0.0", triple=TRIPLE)
+        stage_archive_folder(make_context(repo), repo, tmp_path / "nope", tmp_path / "out", version="1.0.0", triple=TRIPLE)
 
 
 def test_command_stages_and_packs(repo: Path, binary: Path, tmp_path: Path) -> None:
@@ -174,7 +175,7 @@ def test_command_stages_and_packs(repo: Path, binary: Path, tmp_path: Path) -> N
         dist=str(dist),
     )
     assert sorted(p.name for p in dist.iterdir()) == [f"{BASE}.tar.gz", f"{BASE}.tar.gz.sha256"]
-    assert check_archive(dist / f"{BASE}.tar.gz") == []
+    assert _problems(dist / f"{BASE}.tar.gz") == []
     archive_check(make_context(repo), ResolvedPath(dist))
 
 
@@ -194,6 +195,16 @@ def test_command_exits_on_a_broken_source(repo: Path, binary: Path) -> None:
     assert exc.value.code == 1
     assert "stage-archive:" in ctx.stderr
     assert "mod.json" in ctx.stderr
+
+
+def _problems(tarball: Path) -> list[str]:
+    """The lines `check_archive` reports for a tarball, with the exit code tied to them."""
+    ctx = make_context(tarball.parent)
+    code = check_archive(ctx, tarball)
+    lines = errors(ctx)
+    assert code == (1 if lines else 0)
+    assert all(line.startswith(f"archive-check: {tarball.name}: ") for line in lines)
+    return lines
 
 
 def _tar(path: Path, files: dict[str, int | None], *, extra: dict[str, bytes] | None = None) -> Path:
@@ -224,56 +235,56 @@ GOOD = {
 
 
 def test_a_good_tarball_passes(tmp_path: Path) -> None:
-    assert check_archive(_tar(tmp_path / f"{BASE}.tar.gz", GOOD)) == []
+    assert _problems(_tar(tmp_path / f"{BASE}.tar.gz", GOOD)) == []
 
 
 def test_a_tarball_without_mod_fails(tmp_path: Path) -> None:
     files = {k: v for k, v in GOOD.items() if "mod/" not in k}
-    (error,) = check_archive(_tar(tmp_path / f"{BASE}.tar.gz", files))
+    (error,) = _problems(_tar(tmp_path / f"{BASE}.tar.gz", files))
     assert f"{BASE}/mod/mod.json is missing" in error
 
 
 def test_a_tarball_without_plugin_fails(tmp_path: Path) -> None:
     files = {k: v for k, v in GOOD.items() if "plugin/" not in k}
-    (error,) = check_archive(_tar(tmp_path / f"{BASE}.tar.gz", files))
+    (error,) = _problems(_tar(tmp_path / f"{BASE}.tar.gz", files))
     assert "plugin.json is missing" in error
 
 
 def test_a_tarball_with_two_top_folders_fails(tmp_path: Path) -> None:
     files = {**GOOD, "other/crook": 0o755}
-    (error,) = check_archive(_tar(tmp_path / f"{BASE}.tar.gz", files))
+    (error,) = _problems(_tar(tmp_path / f"{BASE}.tar.gz", files))
     assert "expected one top folder" in error
 
 
 def test_a_tarball_with_files_at_the_top_fails(tmp_path: Path) -> None:
     files = {"crook": 0o755, "plugin/.claude-plugin/plugin.json": 0o644, "mod/mod.json": 0o644}
-    errors = check_archive(_tar(tmp_path / f"{BASE}.tar.gz", files))
+    errors = _problems(_tar(tmp_path / f"{BASE}.tar.gz", files))
     assert any("expected one top folder" in e for e in errors)
 
 
 def test_a_misnamed_top_folder_fails(tmp_path: Path) -> None:
     files = {k.replace(BASE, "crook"): v for k, v in GOOD.items()}
-    (error,) = check_archive(_tar(tmp_path / f"{BASE}.tar.gz", files))
+    (error,) = _problems(_tar(tmp_path / f"{BASE}.tar.gz", files))
     assert "expected" in error
     assert BASE in error
 
 
 def test_a_non_executable_binary_fails(tmp_path: Path) -> None:
     files = {**GOOD, f"{BASE}/crook": 0o644}
-    (error,) = check_archive(_tar(tmp_path / f"{BASE}.tar.gz", files))
+    (error,) = _problems(_tar(tmp_path / f"{BASE}.tar.gz", files))
     assert "not executable" in error
 
 
 @pytest.mark.parametrize("name", ["../evil", "/etc/evil"])
 def test_a_member_leaving_the_folder_fails(tmp_path: Path, name: str) -> None:
-    errors = check_archive(_tar(tmp_path / f"{BASE}.tar.gz", {**GOOD, name: 0o644}))
+    errors = _problems(_tar(tmp_path / f"{BASE}.tar.gz", {**GOOD, name: 0o644}))
     assert any("leaves the archive folder" in e for e in errors)
 
 
 def test_an_unreadable_tarball_fails(tmp_path: Path) -> None:
     bad = tmp_path / f"{BASE}.tar.gz"
     bad.write_bytes(b"not a tarball")
-    (error,) = check_archive(bad)
+    (error,) = _problems(bad)
     assert "cannot read the tarball" in error
 
 
@@ -306,18 +317,18 @@ def test_a_symlink_or_hardlink_member_fails(tmp_path: Path) -> None:
             link.type = kind
             link.linkname = "/etc/passwd" if kind == tarfile.SYMTYPE else f"{BASE}/crook"
             tf.addfile(link)
-        assert any("link or a special file" in e for e in check_archive(path))
+        assert any("link or a special file" in e for e in _problems(path))
 
 
 @pytest.mark.parametrize("name", ["mod/gpui-kit.d.ts", "mod/jsconfig.json", "plugin/.DS_Store", "mod/main.js~"])
 def test_a_stray_file_fails(tmp_path: Path, name: str) -> None:
-    errors = check_archive(_tar(tmp_path / f"{BASE}.tar.gz", {**GOOD, f"{BASE}/{name}": 0o644}))
+    errors = _problems(_tar(tmp_path / f"{BASE}.tar.gz", {**GOOD, f"{BASE}/{name}": 0o644}))
     assert any("stray file" in e for e in errors)
 
 
 def test_an_eval_suite_in_the_archive_fails(tmp_path: Path) -> None:
     files = {**GOOD, f"{BASE}/plugin/evals/a/prompt.md": 0o644}
-    errors = check_archive(_tar(tmp_path / f"{BASE}.tar.gz", files))
+    errors = _problems(_tar(tmp_path / f"{BASE}.tar.gz", files))
     assert any("plugin/evals/a/prompt.md" in e and "never carries" in e for e in errors)
 
 

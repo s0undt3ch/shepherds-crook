@@ -1,5 +1,5 @@
-# The mod's static rules, run by `toolr ci mod-check` on the mod folder and tested by `ast-grep test` from
-# tests/tools/ci/test_mod_check.py. Paths are relative to this file.
+# The mod's static rules, run on the mod folder by `toolr pre-commit mod-ast-grep` and tested against their own
+# cases by `toolr pre-commit ast-grep-test`. Paths are relative to this file.
 ruleDirs: [rules]
 testConfigs:
   - testDir: rule-tests

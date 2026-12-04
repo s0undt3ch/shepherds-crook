@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 from datetime import UTC
 from datetime import datetime
 from pathlib import Path
@@ -18,6 +17,7 @@ from packaging.version import Version
 from toolr import Context
 from toolr import command_group
 from toolr.types import ResolvedPath
+from toolr.utils.command import CommandError
 
 # tools/release.py -> repo root (two parents up resolves the `tools/` directory).
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -124,17 +124,15 @@ def _next_dev_version(tag: Version, count: int, sha: str | None = None) -> Versi
     return Version(f"{base}.dev{count}{local}")
 
 
-def _git_output(repo: Path, *args: str) -> tuple[int, str]:
-    ret = subprocess.run(  # noqa: S603
-        ["git", "-C", str(repo), *args],  # noqa: S607
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return ret.returncode, ret.stdout.strip()
+def _git_output(ctx: Context, repo: Path, *args: str) -> tuple[int, str]:
+    try:
+        ret = ctx.run("git", "-C", str(repo), *args, capture_output=True, stream_output=False)
+    except CommandError as exc:
+        raise OSError(f"git {' '.join(args)} could not run: {exc}") from exc
+    return ret.returncode, ret.stdout.read().strip()
 
 
-def compute_dev_version(repo: Path) -> str:
+def compute_dev_version(ctx: Context, repo: Path) -> str:
     """Compute the dev version from the latest release tag, in its Cargo form.
 
     Pull-request builds append the commit SHA as ``+g<sha>`` so concurrent PRs don't collide.
@@ -142,16 +140,16 @@ def compute_dev_version(repo: Path) -> str:
     Raises:
         ValueError: The latest tag is not a release version.
     """
-    returncode, tag = _git_output(repo, "describe", "--tags", "--abbrev=0", "--match", RELEASE_TAG_GLOB)
+    returncode, tag = _git_output(ctx, repo, "describe", "--tags", "--abbrev=0", "--match", RELEASE_TAG_GLOB)
     if returncode != 0 or not tag:
         # No matching tag in history — use the fallback base, counting every commit.
-        _, count = _git_output(repo, "rev-list", "--count", "HEAD")
+        _, count = _git_output(ctx, repo, "rev-list", "--count", "HEAD")
         return _cargo_version(_next_dev_version(Version(TODAY_VERSION), int(count or "0")))
     tag_version = _parse_release_version(tag)
-    _, count = _git_output(repo, "rev-list", "--count", f"{tag}..HEAD")
+    _, count = _git_output(ctx, repo, "rev-list", "--count", f"{tag}..HEAD")
     sha = None
     if os.environ.get("GITHUB_EVENT_NAME", "") == "pull_request":
-        _, sha = _git_output(repo, "rev-parse", "--short", "HEAD")
+        _, sha = _git_output(ctx, repo, "rev-parse", "--short", "HEAD")
     return _cargo_version(_next_dev_version(tag_version, int(count), sha))
 
 
@@ -207,7 +205,7 @@ def bump(
     """
     if new_version is None:
         try:
-            version = compute_dev_version(REPO_ROOT if manifest is None else Path(manifest).parent)
+            version = compute_dev_version(ctx, REPO_ROOT if manifest is None else Path(manifest).parent)
         except ValueError as exc:
             ctx.error(str(exc), markup=False)
             ctx.exit(1)
@@ -269,17 +267,17 @@ def dev_stamp(ctx: Context, plugin_manifest: ResolvedPath | None = None) -> None
     ctx.print(DEV_VERSION)
 
 
-def final_tags(repo: Path) -> list[str]:
+def final_tags(ctx: Context, repo: Path) -> list[str]:
     """Final release tags (`vX.Y.Z`) that are ancestors of HEAD."""
-    ret = subprocess.run(  # noqa: S603
-        ["git", "-C", str(repo), "tag", "--list", "v*", "--merged", "HEAD"],  # noqa: S607
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        ret = ctx.run(
+            "git", "-C", str(repo), "tag", "--list", "v*", "--merged", "HEAD", capture_output=True, stream_output=False
+        )
+    except CommandError as exc:
+        raise RuntimeError(f"git tag could not run: {exc}") from exc
     if ret.returncode != 0:
-        raise RuntimeError(f"git tag failed: {ret.stderr.strip() or ret.returncode}")
-    return [t for t in ret.stdout.split() if _FINAL_TAG.fullmatch(t)]
+        raise RuntimeError(f"git tag failed: {ret.stderr.read().strip() or ret.returncode}")
+    return [t for t in ret.stdout.read().split() if _FINAL_TAG.fullmatch(t)]
 
 
 @group.command
@@ -296,7 +294,7 @@ def changelog_range(ctx: Context, repo: ResolvedPath | None = None) -> None:
     """
     root = repo or REPO_ROOT
     try:
-        tags = final_tags(root)
+        tags = final_tags(ctx, root)
     except RuntimeError as exc:
         ctx.error(str(exc), markup=False)
         ctx.exit(1)

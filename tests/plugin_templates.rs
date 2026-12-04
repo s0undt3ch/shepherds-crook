@@ -1,5 +1,5 @@
 //! The shipped result template must be readable by the binary's own parser: a child copies it, and
-//! crook then reads its `status` (ADR 0024). `tools/ci.py` checks the template's headings.
+//! crook then reads its `status` (ADR 0024). `tools/precommit/plugin.py` checks the template's headings.
 #![allow(clippy::expect_used)]
 
 use std::path::Path;

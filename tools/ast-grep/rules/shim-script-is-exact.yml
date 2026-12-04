@@ -2,7 +2,7 @@ id: shim-script-is-exact
 language: JavaScript
 severity: error
 message: SHIM_SCRIPT is not assigned exactly the shim expression (missing, changed or built from pieces)
-# The regex is tools/ci.py's SHIM inside `exec … "$@"`, single-quoted; a test in test_mod_check.py holds them equal.
+# The regex is tools/precommit/plugin.py's SHIM inside `exec … "$@"`, single-quoted; a test in test_mod_ast_grep.py holds them equal.
 files: ["**/lib.js"]
 rule:
   kind: program

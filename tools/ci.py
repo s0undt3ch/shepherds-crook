@@ -11,7 +11,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import tarfile
 import tempfile
 from pathlib import Path
@@ -21,550 +20,14 @@ from typing import NamedTuple
 from toolr import Context
 from toolr import command_group
 from toolr.types import ResolvedPath
+from toolr.utils.command import CommandError
+
+from ._checks import report
 
 group = command_group("ci", "CI checks for the repository", docstring=__doc__)
 
-# 0019 and Q22: the shim expression, which honours MISE_DATA_DIR and XDG_DATA_HOME (build log D22).
-SHIM = '"${CROOK_BIN:-${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/shims/crook}"'
-
-# Hook event -> (crook subcommand argument, timeout in seconds). Plugin plan P1.3, Q25.
-EXPECTED_HOOKS = {
-    "SessionStart": ("session-start", 120),
-    "UserPromptSubmit": ("user-prompt-submit", 30),
-    "Stop": ("stop", 30),
-}
-
-PLUGIN_NAME = "crook"
-# The manifest carries metadata only: the folder layout is the one source of the plugin's agents, skills
-# and hooks, so any key that points at components (`agents`, `skills`, `hooks`, `commands`, `mcpServers`,
-# `outputStyles`, `lspServers`, ...) is refused by allow-listing instead of by a list that could go stale.
-MANIFEST_KEYS = {"$schema", "name", "version", "description", "author", "license", "homepage", "repository", "keywords"}
-
-# A release tag: `v` and a semantic version (https://semver.org), pre-release allowed.
-RELEASE_TAG = re.compile(r"^v(?P<core>\d+\.\d+\.\d+)(?:-(?P<pre>[0-9A-Za-z.-]+))?$")
-# Names that never change (plugin plan, "Names that never change"; 0019).
-PERMANENT_SKILLS = {"coordinator": "crook-coordinator", "child": "crook-child"}
-
-# An agent file only says who the session is and names one skill (0019, 0025).
-AGENT_BODY_MAX_LINES = 30
-
-BRIEF_HEADINGS = ["Goal", "Why", "Scope", "References", "Done when"]
-RESULT_HEADINGS = ["Progress", "Summary", "Links"]
-
-# The mod (mod plan M1.3, Q34). `mod.json` fields the mod plan names; `overlay` is a dialog with a size.
-MOD_FIELDS = {"place": str, "title": str, "overlay": dict, "palette": list}
-MOD_OVERLAY_FIELDS = {"kind": str, "width": int, "height": int}
-MOD_PALETTE_FIELDS = {"title": str, "command": str, "args": dict, "words": str}
-# Element ids the first view must render, read from `herdr-app check --print-spec`.
-MOD_SPEC_IDS = ("crook-root", "crook-new")
-_FRONTMATTER = re.compile(r"\A---\n(?P<body>.*?)\n---\n(?P<rest>.*)\Z", re.DOTALL)
-_KEY = re.compile(r"^(?P<key>[A-Za-z_][\w-]*):[ \t]*(?P<value>.*)$")
-_SKILL_REF = re.compile(r"`(crook-[a-z][a-z0-9-]*)`")
-_HEADING = re.compile(r"^## (?P<title>.+?)\s*$", re.MULTILINE)
-
-
-def _frontmatter(text: str) -> tuple[dict[str, str], str] | None:
-    """Split a markdown file into its top-level frontmatter keys and its body.
-
-    Only `key: value` lines are read; this is enough for `name`, `description`, `model` and `status`.
-    """
-    match = _FRONTMATTER.match(text)
-    if match is None:
-        return None
-    keys: dict[str, str] = {}
-    for line in match["body"].splitlines():
-        # The first occurrence wins, as in the binary's result parser.
-        if (key := _KEY.match(line)) and key["key"] not in keys:
-            keys[key["key"]] = key["value"].strip()
-    return keys, match["rest"]
-
-
-def _load_json(path: Path, errors: list[str]) -> object | None:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        errors.append(f"{path}: missing")
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        errors.append(f"{path}: not valid JSON ({exc})")
-    return None
-
-
-def _check_manifest(plugin: Path, errors: list[str]) -> None:
-    path = plugin / ".claude-plugin" / "plugin.json"
-    manifest = _load_json(path, errors)
-    if manifest is None:
-        return
-    if not isinstance(manifest, dict):
-        errors.append(f"{path}: must be a JSON object")
-        return
-    extra = sorted(set(manifest) - MANIFEST_KEYS)
-    if extra:
-        errors.append(f"{path}: keys {extra} are not allowed; the folder layout is the only source of components")
-    if manifest.get("name") != PLUGIN_NAME:
-        errors.append(f"{path}: name must be {PLUGIN_NAME!r}, got {manifest.get('name')!r}")
-    if not isinstance(manifest.get("version"), str) or not manifest["version"]:
-        errors.append(f"{path}: version must be a non-empty string")
-
-
-def _check_hooks(plugin: Path, errors: list[str]) -> None:
-    path = plugin / "hooks" / "hooks.json"
-    data = _load_json(path, errors)
-    if data is None:
-        return
-    events = data.get("hooks") if isinstance(data, dict) else None
-    if not isinstance(events, dict):
-        errors.append(f"{path}: needs a top-level 'hooks' object")
-        return
-    if set(events) != set(EXPECTED_HOOKS):
-        errors.append(f"{path}: events must be exactly {sorted(EXPECTED_HOOKS)}, got {sorted(events)}")
-    for event, (argument, timeout) in EXPECTED_HOOKS.items():
-        groups = events.get(event)
-        if not isinstance(groups, list) or len(groups) != 1:
-            if event in events:
-                errors.append(f"{path}: {event} must hold exactly one matcher group")
-            continue
-        # No `matcher`: SessionStart must also fire on resume, clear and compact.
-        if not isinstance(groups[0], dict) or set(groups[0]) != {"hooks"}:
-            errors.append(f"{path}: {event} group keys must be exactly ['hooks'] (no matcher)")
-            continue
-        entries = groups[0].get("hooks")
-        if not isinstance(entries, list) or len(entries) != 1 or not isinstance(entries[0], dict):
-            errors.append(f"{path}: {event} must hold exactly one hook")
-            continue
-        hook = entries[0]
-        if set(hook) != {"type", "command", "timeout"}:
-            errors.append(f"{path}: {event} hook keys must be exactly ['command', 'timeout', 'type'], got {sorted(hook)}")
-        if hook.get("type") != "command":
-            errors.append(f"{path}: {event} hook type must be 'command'")
-        expected = f"{SHIM} hook {argument}"
-        if hook.get("command") != expected:
-            errors.append(f"{path}: {event} command must be exactly {expected!r}, got {hook.get('command')!r}")
-        if hook.get("timeout") != timeout or isinstance(hook.get("timeout"), bool):
-            errors.append(f"{path}: {event} timeout must be {timeout}, got {hook.get('timeout')!r}")
-
-
-def _skills(plugin: Path) -> dict[str, Path]:
-    return {p.parent.name: p for p in sorted((plugin / "skills").glob("*/SKILL.md"))}
-
-
-def _check_skills(plugin: Path, errors: list[str]) -> dict[str, Path]:
-    skills = _skills(plugin)
-    for name, path in skills.items():
-        parsed = _frontmatter(path.read_text(encoding="utf-8"))
-        if parsed is None:
-            errors.append(f"{path}: no frontmatter")
-            continue
-        keys, _ = parsed
-        if keys.get("name") != name:
-            errors.append(f"{path}: name must be {name!r} (its folder), got {keys.get('name')!r}")
-        if not keys.get("description"):
-            errors.append(f"{path}: description is missing or empty")
-    for wanted in PERMANENT_SKILLS.values():
-        if wanted not in skills:
-            errors.append(f"{plugin / 'skills' / wanted}: skill missing (its name never changes)")
-    return skills
-
-
-def _check_agents(plugin: Path, skills: dict[str, Path], errors: list[str]) -> None:
-    agents = {p.stem: p for p in sorted((plugin / "agents").glob("*.md"))}
-    for role in PERMANENT_SKILLS:
-        if role not in agents:
-            errors.append(f"{plugin / 'agents' / (role + '.md')}: agent missing (its name never changes)")
-    for role, path in agents.items():
-        parsed = _frontmatter(path.read_text(encoding="utf-8"))
-        if parsed is None:
-            errors.append(f"{path}: no frontmatter")
-            continue
-        keys, body = parsed
-        if keys.get("name") != role:
-            errors.append(f"{path}: name must be {role!r} (its file), got {keys.get('name')!r}")
-        if not keys.get("description"):
-            errors.append(f"{path}: description is missing or empty")
-        # No `skills:` list: the body asks the model to invoke the skill, so it follows an upgrade (plan, agent files).
-        if "skills" in keys:
-            errors.append(f"{path}: must not list `skills:` in the frontmatter")
-        named = sorted(set(_SKILL_REF.findall(body)))
-        if len(named) != 1:
-            errors.append(f"{path}: must name exactly one `crook-<role>` skill, found {named or 'none'}")
-        else:
-            if named[0] not in skills:
-                errors.append(f"{path}: names skill {named[0]!r}, which is not in plugin/skills/")
-            if role in PERMANENT_SKILLS and named[0] != PERMANENT_SKILLS[role]:
-                errors.append(f"{path}: must name {PERMANENT_SKILLS[role]!r}, got {named[0]!r}")
-        lines = len(body.strip().splitlines())
-        if lines > AGENT_BODY_MAX_LINES:
-            errors.append(f"{path}: body is {lines} lines, over the cap of {AGENT_BODY_MAX_LINES}")
-
-
-def _headings(text: str) -> list[str]:
-    return [m["title"] for m in _HEADING.finditer(text)]
-
-
-def _check_templates(plugin: Path, errors: list[str]) -> None:
-    brief = plugin / "skills" / "crook-coordinator" / "brief-template.md"
-    if not brief.is_file():
-        errors.append(f"{brief}: missing")
-    elif _headings(brief.read_text(encoding="utf-8")) != BRIEF_HEADINGS:
-        found = _headings(brief.read_text(encoding="utf-8"))
-        errors.append(f"{brief}: headings must be {BRIEF_HEADINGS} in order (0024), got {found}")
-    result = plugin / "skills" / "crook-child" / "result-template.md"
-    if not result.is_file():
-        errors.append(f"{result}: missing")
-        return
-    # Its frontmatter status is checked by the binary's own parser in tests/plugin_templates.rs.
-    text = result.read_text(encoding="utf-8")
-    if _headings(text) != RESULT_HEADINGS:
-        errors.append(f"{result}: headings must be {RESULT_HEADINGS} in order (0024), got {_headings(text)}")
-
-
-def _check_shim_text(plugin: Path, errors: list[str]) -> None:
-    """No agent or skill text may name the shim path: the coordinator calls crook by the literal path it is
-    given, and only that form matches its allow rule (ADR 0027). Children run no crook commands."""
-    for path in sorted([*(plugin / "agents").glob("*.md"), *(plugin / "skills").rglob("*.md")]):
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-            if "MISE_DATA_DIR" in line or "shims/crook" in line:
-                errors.append(f"{path}:{number}: names the shim path; call crook by the literal path given (0027)")
-
-
-def check_plugin(plugin: Path) -> list[str]:
-    """Run every static check on a plugin folder and return the problems found."""
-    errors: list[str] = []
-    if not plugin.is_dir():
-        return [f"{plugin}: not a folder"]
-    _check_manifest(plugin, errors)
-    _check_hooks(plugin, errors)
-    skills = _check_skills(plugin, errors)
-    _check_agents(plugin, skills, errors)
-    _check_templates(plugin, errors)
-    _check_shim_text(plugin, errors)
-    return errors
-
-
-class GitError(Exception):
-    """A git call failed, so the compatibility check cannot say anything and must fail."""
-
-
-def _git(repo: Path, *args: str) -> str:
-    ret = subprocess.run(  # noqa: S603
-        ["git", "-C", str(repo), *args],  # noqa: S607
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if ret.returncode != 0:
-        raise GitError(f"git {' '.join(args)} failed: {ret.stderr.strip() or ret.returncode}")
-    return ret.stdout
-
-
-def _precedence(tag: str) -> tuple:
-    """Sort key by semver precedence: a pre-release is below its release; numeric identifiers sort below text."""
-    match = RELEASE_TAG.match(tag)
-    assert match is not None
-    core = tuple(int(n) for n in match["core"].split("."))
-    if match["pre"] is None:
-        return core, (1,)
-    ids = tuple((0, int(i), "") if i.isdigit() else (1, 0, i) for i in match["pre"].split("."))
-    return core, (0, ids)
-
-
-def release_tags(repo: Path) -> list[str]:
-    """Release tags that are ancestors of HEAD and do not point at it, newest first by semver precedence.
-
-    A tag on HEAD is the release being built, and comparing it with itself proves nothing.
-    """
-    out = _git(repo, "tag", "--list", "v*", "--merged", "HEAD", "--no-contains", "HEAD")
-    return sorted((t for t in out.split() if RELEASE_TAG.match(t)), key=_precedence, reverse=True)
-
-
-def newest_release_tag(repo: Path) -> str | None:
-    tags = release_tags(repo)
-    return tags[0] if tags else None
-
-
-_TOKEN = re.compile(r"[\w./-]+")
-
-
-def _named_files(text: str, skill_dir: str, candidates: set[str]) -> set[str]:
-    """The candidate files (skill-relative paths) that `text` names as a whole file name or path.
-
-    Whole tokens only, so `my-models.md` does not name `models.md`.
-    """
-    named: set[str] = set()
-    for raw in _TOKEN.findall(text):
-        token = raw.removeprefix("./").rstrip(".")
-        for rel in candidates:
-            if token in (rel, PurePosixPath(rel).name) or token.endswith(f"skills/{skill_dir}/{rel}"):
-                named.add(rel)
-    return named
-
-
-def check_compatibility(repo: Path, plugin_rel: str, tags: list[str]) -> list[str]:
-    """Names any earlier release used must still exist now (0019, plugin plan P4.3).
-
-    Covers agent files, skill folders, and the supporting files a tagged `SKILL.md` names, directly or
-    through another supporting file. The union over every tag in `tags`: a live conversation can still
-    carry the text of any earlier release.
-    """
-    errors: list[str] = []
-    prefix = f"{plugin_rel.rstrip('/')}/"
-
-    def gone(old: str, tag: str, what: str) -> None:
-        if not (repo / old).is_file():
-            errors.append(f"{old}: {what} existed at {tag} and is gone; a version never removes or renames it (0019)")
-
-    for tag in tags:
-        old_files = [f for f in _git(repo, "ls-tree", "-r", "--name-only", tag, "--", plugin_rel).splitlines() if f]
-        rels = {f.removeprefix(prefix) for f in old_files}
-        for rel in sorted(rels):
-            if re.fullmatch(r"agents/[^/]+\.md", rel):
-                gone(prefix + rel, tag, "agent file")
-            elif re.fullmatch(r"skills/[^/]+/SKILL\.md", rel):
-                gone(prefix + rel, tag, "skill")
-                skill_dir = rel.split("/")[1]
-                base = f"skills/{skill_dir}/"
-                support = {r.removeprefix(base) for r in rels if r.startswith(base) and r != rel}
-                reached: set[str] = set()
-                queue = [rel]
-                while queue:
-                    current = queue.pop()
-                    try:
-                        text = _git(repo, "show", f"{tag}:{prefix}{current}")
-                    except GitError:
-                        continue
-                    for found in sorted(_named_files(text, skill_dir, support) - reached):
-                        reached.add(found)
-                        queue.append(base + found)
-                for found in sorted(reached):
-                    gone(f"{prefix}{base}{found}", tag, "supporting file named by a skill")
-    return list(dict.fromkeys(errors))
-
-
-def _plugin_rel(root: Path, plugin_dir: str) -> str | None:
-    """The plugin folder as a clean repository-relative path (`./plugin` is `plugin`), or None outside it."""
-    try:
-        return (root / plugin_dir).resolve().relative_to(root.resolve()).as_posix()
-    except ValueError:
-        return None
-
-
-def _compatibility(root: Path, plugin_rel: str | None) -> tuple[list[str], str]:
-    """The compatibility errors and a one-line status. Fails closed when git cannot answer."""
-    if plugin_rel is None:
-        return ["--plugin-dir is outside the repository, so it cannot be compared with a release tag"], ""
-    try:
-        if _git(root, "rev-parse", "--is-shallow-repository").strip() != "false":
-            return ["the repository is a shallow clone: fetch the full history and tags (fetch-depth: 0)"], ""
-        tags = release_tags(root)
-        if not tags:
-            return [], "no earlier v* release tag, skipping the compatibility check"
-        return check_compatibility(root, plugin_rel, tags), f"compared with {', '.join(tags)}"
-    except GitError as exc:
-        return [f"cannot read release tags: {exc}"], ""
-
-
-@group.command
-def plugin_check(ctx: Context, *, plugin_dir: str = "plugin", since_last_release: bool = False) -> None:
-    """Check the plugin's files without Claude: JSON, frontmatter, hooks, skill names and templates.
-
-    Checks that `plugin.json` holds only metadata keys and `hooks/hooks.json` parses; that the hooks are
-    exactly the three events, each one group of `hooks` (no matcher) with one `type`, `command` and
-    `timeout`, the shim command form and the timeouts 120, 30 and 30; that each agent file has a name,
-    names exactly one existing `crook-<role>` skill and stays under a line cap; that each `SKILL.md` has a
-    name and a description; that no agent or skill text names the shim path (0027); and
-    that the brief and result templates keep their 0024 headings.
-
-    With `--since-last-release`, also fails when an agent file, a skill, or a supporting file that a skill
-    names was in any earlier release tag (`v*`, reachable from HEAD, not on HEAD) and is gone now. It skips
-    with a notice when no such tag exists, and fails when git cannot answer or the clone is shallow.
-
-    Args:
-        plugin_dir: The plugin folder, relative to the repository root.
-        since_last_release: Compare with the plugin at the earlier release tags.
-    """
-    root = Path(ctx.repo_root)
-    errors = check_plugin(root / plugin_dir)
-    if since_last_release:
-        more, status = _compatibility(root, _plugin_rel(root, plugin_dir))
-        errors += more
-        if status:
-            ctx.info(f"plugin-check: {status}")
-    for error in errors:
-        ctx.error(f"plugin-check: {error}", markup=False)
-    if errors:
-        ctx.exit(1)
-    ctx.info("plugin-check: ok")
-
-
-def _is_number(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
-def _check_mod_json(mod: Path, errors: list[str]) -> None:
-    """`mod.json` parses and carries the fields the mod plan names, with the right types."""
-    path = mod / "mod.json"
-    data = _load_json(path, errors)
-    if data is None:
-        return
-    if not isinstance(data, dict):
-        errors.append(f"{path}: must be a JSON object")
-        return
-
-    def fields(where: str, obj: dict, spec: dict[str, type]) -> None:
-        for key, kind in spec.items():
-            if key not in obj:
-                errors.append(f"{path}: {where} is missing `{key}`")
-            elif kind is int and not _is_number(obj[key]) or kind is not int and not isinstance(obj[key], kind):
-                errors.append(f"{path}: {where}.{key} must be a {kind.__name__}")
-
-    fields("the file", data, MOD_FIELDS)
-    if isinstance(data.get("overlay"), dict):
-        fields("overlay", data["overlay"], MOD_OVERLAY_FIELDS)
-    palette = data.get("palette")
-    if isinstance(palette, list):
-        if not palette:
-            errors.append(f"{path}: palette must not be empty")
-        for index, entry in enumerate(palette):
-            if isinstance(entry, dict):
-                fields(f"palette[{index}]", entry, MOD_PALETTE_FIELDS)
-            else:
-                errors.append(f"{path}: palette[{index}] must be an object")
-
-
-def _mod_scripts(mod: Path) -> list[Path]:
-    """Every `.js` and `.mjs` file under the mod folder."""
-    return sorted(p for pattern in ("*.js", "*.mjs") for p in mod.rglob(pattern) if "node_modules" not in p.parts)
-
-
-def _check_mod_syntax(mod: Path, errors: list[str]) -> None:
-    """`node --check` on every script, read as an ES module whatever the nearest package.json says."""
-    scripts = _mod_scripts(mod)
-    if not scripts:
-        errors.append(f"{mod}: no .js files")
-    if not scripts or shutil.which("node") is None:
-        if scripts:
-            errors.append("node is not on PATH, so the scripts cannot be syntax-checked")
-        return
-    for script in scripts:
-        # `--check` reads the file as CommonJS or ESM by its syntax; stdin with `--input-type` makes it ESM.
-        result = subprocess.run(  # noqa: S603
-            ["node", "--input-type=module", "--check"],  # noqa: S607
-            input=script.read_text(encoding="utf-8"),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if result.returncode != 0:
-            detail = (result.stderr.strip().splitlines() or ["syntax error"])[0:4]
-            errors.append(f"{script}: node --check failed: {' | '.join(detail)}")
-
-
-AST_GREP_CONFIG = Path(__file__).resolve().parent / "ast-grep" / "sgconfig.yml"
-
-
-def _check_mod_rules(mod: Path, errors: list[str]) -> None:
-    """The ast-grep rules in `tools/ast-grep`: every `exec` runs the shim or the link opener, and lib.js holds the exact shim."""
-    if not (mod / "lib.js").is_file():
-        errors.append(f"{mod / 'lib.js'}: missing, so the shim script cannot be checked")
-    argv = ["ast-grep", "scan", "--config", str(AST_GREP_CONFIG), "--json=stream", str(mod)]
-    try:
-        result = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=120)
-    except FileNotFoundError:
-        errors.append("ast-grep is not installed: run `mise install`")
-        return
-    findings = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
-    for f in findings:
-        errors.append(f"{f['file']}:{f['range']['start']['line'] + 1}: {f['message']} ({f['ruleId']})")
-    if result.returncode not in (0, 1) or (result.returncode == 1 and not findings):
-        detail = (result.stderr.strip().splitlines() or ["no output"])[0:4]
-        errors.append(f"ast-grep scan failed: {' | '.join(detail)}")
-
-
-def check_mod(mod: Path) -> list[str]:
-    """Run the static checks on a mod folder and return the problems found."""
-    errors: list[str] = []
-    if not mod.is_dir():
-        return [f"{mod}: not a folder"]
-    _check_mod_json(mod, errors)
-    _check_mod_syntax(mod, errors)
-    _check_mod_rules(mod, errors)
-    return errors
-
-
-@group.command
-def mod_check(ctx: Context, *, mod_dir: str = "mod") -> None:
-    """Check the herdr mod's files without herdr-app: syntax, `mod.json` shape and the crook shim.
-
-    Runs `node --check` on each `.js` file; checks that `mod.json` holds `place`, `title`, an `overlay`
-    with `kind`, `width` and `height`, and a non-empty `palette` whose entries hold `title`, `command`,
-    `args` and `words`; and runs the ast-grep rules in `tools/ast-grep`: every `exec(` in the mod runs `sh`
-    with `crookArgv(...)` or opens a link (ADR 0029), and the script in `lib.js` is the exact shim expression
-    (so `CROOK_BIN` and the shim path are the only ways in).
-
-    Args:
-        mod_dir: The mod folder, relative to the repository root.
-    """
-    errors = check_mod(Path(ctx.repo_root) / mod_dir)
-    for error in errors:
-        ctx.error(f"mod-check: {error}", markup=False)
-    if errors:
-        ctx.exit(1)
-    ctx.info("mod-check: ok")
-
-
-def herdr_app_check(mod: Path, herdr_app: str) -> list[str]:
-    """Run `herdr-app check` on a temporary copy of the mod and look for the required element ids."""
-    errors: list[str] = []
-    with tempfile.TemporaryDirectory(prefix="crook-mod-check-") as tmp:
-        copy = Path(tmp) / "mod"
-        shutil.copytree(mod, copy, ignore=shutil.ignore_patterns("gpui-kit.d.ts", "jsconfig.json"))
-        # A throwaway app home, so the check never reads or writes the real one.
-        # herdr-app also keeps per-folder state under the home and XDG folders, so all of them move.
-        home = Path(tmp) / "home"
-        env = {
-            **os.environ,
-            "HERDR_APP_HOME": str(home / "app"),
-            "HOME": str(home),
-            "XDG_DATA_HOME": str(home / "data"),
-            "XDG_CONFIG_HOME": str(home / "config"),
-            "XDG_CACHE_HOME": str(home / "cache"),
-        }
-        home.mkdir()
-        for args in (["check", str(copy)], ["check", str(copy), "--print-spec"]):
-            try:
-                result = subprocess.run(  # noqa: S603
-                    [herdr_app, *args], capture_output=True, text=True, check=False, env=env, timeout=30
-                )
-            except subprocess.TimeoutExpired:
-                return [f"herdr-app {args[0]} timed out"]
-            if result.returncode != 0:
-                tail = (result.stdout + result.stderr).strip()
-                return [f"herdr-app {args[0]} failed ({result.returncode}): {tail}"]
-        missing = [i for i in MOD_SPEC_IDS if re.search(rf':id\[Str\("{re.escape(i)}"\)\]', result.stdout) is None]
-        errors += [f"--print-spec does not show the element id {i}" for i in missing]
-    return errors
-
-
-@group.command
-def mod_herdr_check(ctx: Context, *, mod_dir: str = "mod") -> None:
-    """Load the mod once with `herdr-app check`, on a temporary copy, and look for its element ids.
-
-    `herdr-app check` writes `gpui-kit.d.ts` and `jsconfig.json` into the folder it checks, so the copy is
-    checked and `mod/` itself is never touched. Skips with a message, and exit 0, when `herdr-app` is not on
-    `PATH` (CI, which cannot install it: Q34).
-
-    Args:
-        mod_dir: The mod folder, relative to the repository root.
-    """
-    herdr_app = shutil.which("herdr-app")
-    if herdr_app is None:
-        ctx.info("mod-herdr-check: herdr-app is not installed, skipping")
-        return
-    errors = herdr_app_check(Path(ctx.repo_root) / mod_dir, herdr_app)
-    for error in errors:
-        ctx.error(f"mod-herdr-check: {error}", markup=False)
-    if errors:
-        ctx.exit(1)
-    ctx.info("mod-herdr-check: ok")
+ARCHIVE_CHECK = "archive-check"
+PACKSLIP_CHECK = "packslip-check"
 
 
 PACKSLIP_PROJECT = "github.com/s0undt3ch/shepherds-crook"
@@ -636,7 +99,7 @@ def targets(ctx: Context) -> None:
     ctx.print(payload, markup=False, highlight=False, emoji=False, soft_wrap=True)
 
 
-def stage_archive_folder(root: Path, binary: Path, out: Path, *, version: str, triple: str) -> Path:
+def stage_archive_folder(ctx: Context, root: Path, binary: Path, out: Path, *, version: str, triple: str) -> Path:
     """Write `crook-<version>-<triple>/` under `out`: the binary, `plugin/`, `mod/` and the top-level docs.
 
     Raises:
@@ -651,7 +114,7 @@ def stage_archive_folder(root: Path, binary: Path, out: Path, *, version: str, t
     for rel in ("plugin/.claude-plugin/plugin.json", "mod/mod.json", "LICENSE", "README.md"):
         if not (root / rel).is_file():
             raise ValueError(f"{root / rel} does not exist")
-    tracked = _tracked_files(root)
+    tracked = _tracked_files(ctx, root)
     folder = out / f"crook-{version}-{triple}"
     if folder.exists():
         shutil.rmtree(folder)
@@ -676,18 +139,17 @@ def stage_archive_folder(root: Path, binary: Path, out: Path, *, version: str, t
     return folder
 
 
-def _tracked_files(root: Path) -> list[str]:
+def _tracked_files(ctx: Context, root: Path) -> list[str]:
     """The files git tracks (index included) under `plugin/` and `mod/`, minus `ARCHIVE_EXCLUDED`."""
     try:
-        done = subprocess.run(  # noqa: S603
-            ["git", "ls-files", "-z", "--cached", "--", "plugin", "mod"],  # noqa: S607
-            cwd=root,
-            capture_output=True,
-            check=True,
+        done = ctx.run(
+            "git", "ls-files", "-z", "--cached", "--", "plugin", "mod", cwd=root, capture_output=True, stream_output=False
         )
-    except (OSError, subprocess.CalledProcessError) as exc:
+    except CommandError as exc:
         raise ValueError(f"cannot list the files git tracks in {root}: {exc}") from exc
-    names = (name for name in done.stdout.decode().split("\0") if name)
+    if done.returncode != 0:
+        raise ValueError(f"cannot list the files git tracks in {root}: {done.stderr.read().strip() or done.returncode}")
+    names = (name for name in done.stdout.read().split("\0") if name)
     return sorted(name for name in names if not _is_excluded(name))
 
 
@@ -696,21 +158,15 @@ def _is_excluded(rel: str) -> bool:
     return any(rel == folder or rel.startswith(f"{folder}/") for folder in ARCHIVE_EXCLUDED)
 
 
-def _archive_mtime(root: Path) -> int:
+def _archive_mtime(ctx: Context, root: Path) -> int:
     """`SOURCE_DATE_EPOCH` when set, else the time of the last commit, else 0."""
     given = os.environ.get("SOURCE_DATE_EPOCH", "")
     if given.isdigit():
         return int(given)
     try:
-        done = subprocess.run(  # noqa: S603
-            ["git", "log", "-1", "--format=%ct"],  # noqa: S607
-            cwd=root,
-            capture_output=True,
-            check=True,
-            text=True,
-        )
-        return int(done.stdout.strip())
-    except (OSError, subprocess.CalledProcessError, ValueError):
+        done = ctx.run("git", "log", "-1", "--format=%ct", cwd=root, capture_output=True, stream_output=False)
+        return int(done.stdout.read().strip()) if done.returncode == 0 else 0
+    except (CommandError, ValueError):
         return 0
 
 
@@ -776,59 +232,68 @@ def stage_archive(
     binary_path = Path(binary) if binary is not None else root / "target" / triple / "release" / "crook"
     out_path = Path(out) if out is not None else root / "stage"
     try:
-        folder = stage_archive_folder(root, binary_path, out_path, version=version, triple=triple)
+        folder = stage_archive_folder(ctx, root, binary_path, out_path, version=version, triple=triple)
     except ValueError as exc:
         ctx.error(f"stage-archive: {exc}", markup=False)
         ctx.exit(1)
     ctx.info(f"stage-archive: staged {folder}")
     if dist is not None:
-        tarball = pack_archive(folder, Path(dist), mtime=_archive_mtime(root))
+        tarball = pack_archive(folder, Path(dist), mtime=_archive_mtime(ctx, root))
         ctx.info(f"stage-archive: wrote {tarball}")
 
 
-def check_archive(tarball: Path) -> list[str]:
-    """The layout problems of one release tarball (0019); empty means it is good.
+def check_archive(ctx: Context, tarball: Path) -> int:
+    """Check one release tarball's layout (0019), reporting each problem as it is found.
 
     The tarball must have exactly one top folder, named as the tarball is, holding an executable `crook`,
     `plugin/.claude-plugin/plugin.json` and `mod/mod.json`; no member may leave that folder, be a link or
     be a file git would not ship.
+
+    Returns:
+        0 when the tarball is good, 1 when a problem was reported.
     """
     stem = tarball.name.removesuffix(".tar.gz")
+
+    def fail(message: str) -> int:
+        return report(ctx, ARCHIVE_CHECK, f"{tarball.name}: {message}")
+
     try:
         with tarfile.open(tarball, "r:gz") as tf:
             members = tf.getmembers()
     except (tarfile.TarError, OSError) as exc:
-        return [f"{tarball.name}: cannot read the tarball: {exc}"]
-    errors: list[str] = []
+        return fail(f"cannot read the tarball: {exc}")
+    code = 0
     files: dict[str, tarfile.TarInfo] = {}
     tops: set[str] = set()
     for member in members:
         path = PurePosixPath(member.name)
         parts = [part for part in path.parts if part != "."]
         if path.is_absolute() or ".." in parts:
-            errors.append(f"{tarball.name}: member {member.name!r} leaves the archive folder")
+            code |= fail(f"member {member.name!r} leaves the archive folder")
             continue
         if not parts:
             continue
         tops.add(parts[0])
         if not (member.isfile() or member.isdir()):
-            errors.append(f"{tarball.name}: member {member.name!r} is a link or a special file")
+            code |= fail(f"member {member.name!r} is a link or a special file")
             continue
         if any(fnmatch.fnmatch(part, pattern) for part in parts[1:] for pattern in ARCHIVE_JUNK):
-            errors.append(f"{tarball.name}: member {member.name!r} is a stray file that git would not ship")
+            code |= fail(f"member {member.name!r} is a stray file that git would not ship")
         if _is_excluded("/".join(parts[1:])):
-            errors.append(f"{tarball.name}: member {member.name!r} is in a folder an archive never carries")
+            code |= fail(f"member {member.name!r} is in a folder an archive never carries")
         if len(parts) > 1 and member.isfile():
             files["/".join(parts[1:])] = member
     if len(tops) != 1:
-        return errors + [f"{tarball.name}: expected one top folder, found {sorted(tops) or 'none'}"]
+        return code | fail(f"expected one top folder, found {sorted(tops) or 'none'}")
     (top,) = tops
     if top != stem:
-        errors.append(f"{tarball.name}: the top folder is {top!r}, expected {stem!r}")
-    errors += [f"{tarball.name}: {top}/{rel} is missing" for rel in ARCHIVE_FILES if rel not in files]
+        code |= fail(f"the top folder is {top!r}, expected {stem!r}")
+    for rel in ARCHIVE_FILES:
+        if rel not in files:
+            code |= fail(f"{top}/{rel} is missing")
     if "crook" in files and not files["crook"].mode & 0o111:
-        errors.append(f"{tarball.name}: {top}/crook is not executable")
-    return errors
+        code |= fail(f"{top}/crook is not executable")
+    return code
 
 
 def _tarballs(ctx: Context, check: str, archive_dir: Path) -> list[Path]:
@@ -851,107 +316,97 @@ def archive_check(ctx: Context, archive_dir: ResolvedPath) -> None:
     Args:
         archive_dir: Directory holding the `*.tar.gz` release archives.
     """
-    tarballs = _tarballs(ctx, "archive-check", Path(archive_dir))
-    errors: list[str] = []
+    tarballs = _tarballs(ctx, ARCHIVE_CHECK, Path(archive_dir))
+    code = 0
     for tarball in tarballs:
-        errors += check_archive(tarball)
+        code |= check_archive(ctx, tarball)
         sidecar = tarball.with_name(f"{tarball.name}.sha256")
         if not sidecar.is_file():
-            errors.append(f"{sidecar.name}: is missing")
+            code |= report(ctx, ARCHIVE_CHECK, f"{sidecar.name}: is missing")
         elif sidecar.read_text(encoding="utf-8").strip() != f"{_sha256(tarball)}  {tarball.name}":
-            errors.append(f"{sidecar.name}: does not match {tarball.name}")
-    for error in errors:
-        ctx.error(f"archive-check: {error}", markup=False)
-    if errors:
-        ctx.exit(1)
-    ctx.info(f"archive-check: ok ({len(tarballs)} archives)")
-
-
-class PackslipFailure(NamedTuple):
-    """One failed `packslip-check` assertion: which check, and why."""
-
-    check: str
-    detail: str
+            code |= report(ctx, ARCHIVE_CHECK, f"{sidecar.name}: does not match {tarball.name}")
+    if code:
+        ctx.exit(code)
+    ctx.info(f"{ARCHIVE_CHECK}: ok ({len(tarballs)} archives)")
 
 
 def _bin_path(entry: object) -> object:
     return entry.get("path") if isinstance(entry, dict) else entry
 
 
-def _packslip_statement_failures(statement: object) -> list[PackslipFailure]:
+def _packslip_fail(ctx: Context, check: str, detail: str) -> int:
+    return report(ctx, PACKSLIP_CHECK, f"{check} failed: {detail}")
+
+
+def _check_packslip_statement(ctx: Context, statement: object) -> int:
     """Check a `packslip show` statement against what a crook release must ship.
 
+    Every failed assertion is reported, in check order.
+
     Args:
+        ctx: The command context, which receives the reports.
         statement: The parsed `packslip show` JSON.
 
     Returns:
-        Every failed assertion, in check order. Empty means the statement passes.
+        0 when the statement passes, 1 when an assertion failed.
     """
     predicate = (statement.get("predicate") or {}) if isinstance(statement, dict) else None
     if not isinstance(predicate, dict):
-        return [PackslipFailure("statement shape", "statement has no predicate object")]
+        return _packslip_fail(ctx, "statement shape", "statement has no predicate object")
     artifacts = predicate.get("artifacts") or []
     resources = predicate.get("resources") or []
-    failures = [
-        PackslipFailure("statement shape", f"predicate.{key} is not a list of objects")
-        for key, entries in (("artifacts", artifacts), ("resources", resources))
-        if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries)
-    ]
-    if failures:
-        return failures
+    code = 0
+    for key, entries in (("artifacts", artifacts), ("resources", resources)):
+        if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+            code |= _packslip_fail(ctx, "statement shape", f"predicate.{key} is not a list of objects")
+    if code:
+        return code
 
     if not artifacts:
-        failures.append(PackslipFailure("artifacts", "statement lists no artifacts"))
+        code |= _packslip_fail(ctx, "artifacts", "statement lists no artifacts")
 
     for artifact in artifacts:
         name = artifact.get("name")
         bins = artifact.get("bin") or []
         if not isinstance(bins, list):
-            failures.append(PackslipFailure("artifact bin entries", f"{name}: bin is not a list"))
+            code |= _packslip_fail(ctx, "artifact bin entries", f"{name}: bin is not a list")
             continue
         if len(bins) != 1:
-            failures.append(
-                PackslipFailure("artifact bin entries", f"{name}: expected exactly one bin entry, got {len(bins)}")
+            code |= _packslip_fail(
+                ctx, "artifact bin entries", f"{name}: expected exactly one bin entry, got {len(bins)}"
             )
             continue
         path = _bin_path(bins[0])
         if not (isinstance(path, str) and path.endswith("/crook")):
-            failures.append(PackslipFailure("artifact bin entries", f"{name}: bin entry {path} does not end in /crook"))
+            code |= _packslip_fail(ctx, "artifact bin entries", f"{name}: bin entry {path} does not end in /crook")
 
-    failures.extend(
-        PackslipFailure(
-            "linux libc",
-            f"{a.get('name')}: os=linux but libc={a.get('libc') or 'null'} (expected musl)",
-        )
-        for a in artifacts
-        if a.get("os") == "linux" and a.get("libc") != "musl"
-    )
+    for artifact in artifacts:
+        if artifact.get("os") == "linux" and artifact.get("libc") != "musl":
+            code |= _packslip_fail(
+                ctx,
+                "linux libc",
+                f"{artifact.get('name')}: os=linux but libc={artifact.get('libc') or 'null'} (expected musl)",
+            )
 
     # packslip installs skills user-wide, so a skill here would load in sessions crook did not start
     # (0019). The plugin's skills ship inside `plugin/`, which Claude Code loads per session.
     skills = sorted(str(r.get("name")) for r in resources if r.get("kind") == "skill")
     if skills:
-        failures.append(
-            PackslipFailure(
-                "skill resources",
-                f"statement lists skill resources ({' '.join(skills)}); packslip would install "
-                "them user-wide, so they must ship inside plugin/ instead",
-            )
+        code |= _packslip_fail(
+            ctx,
+            "skill resources",
+            f"statement lists skill resources ({' '.join(skills)}); packslip would install "
+            "them user-wide, so they must ship inside plugin/ instead",
         )
 
     if not any(r.get("kind") == "completion" and r.get("shells") == PACKSLIP_COMPLETION_SHELLS for r in resources):
-        failures.append(
-            PackslipFailure(
-                "completion resource",
-                f"no completion resource with shells == {json.dumps(PACKSLIP_COMPLETION_SHELLS)} found",
-            )
+        code |= _packslip_fail(
+            ctx,
+            "completion resource",
+            f"no completion resource with shells == {json.dumps(PACKSLIP_COMPLETION_SHELLS)} found",
         )
 
-    return failures
-
-
-def _packslip_fail(ctx: Context, check: str, detail: str) -> None:
-    ctx.error(f"packslip-check: {check} failed: {detail}", markup=False)
+    return code
 
 
 def _as_text(data: str | bytes) -> str:
@@ -988,7 +443,7 @@ def packslip_check(
         packslip: Path to the packslip CLI. Defaults to `packslip` on `PATH`.
         manifest: The packslip manifest. Defaults to `.github/packslip.toml` in the repository root.
     """
-    archives = [str(p) for p in _tarballs(ctx, "packslip-check", Path(archive_dir))]
+    archives = [str(p) for p in _tarballs(ctx, PACKSLIP_CHECK, Path(archive_dir))]
 
     if packslip is None:
         packslip_bin = ctx.which("packslip")
@@ -1058,9 +513,7 @@ def packslip_check(
         _packslip_fail(ctx, "packslip show", f"output is not JSON: {exc}")
         ctx.exit(1)
 
-    failures = _packslip_statement_failures(statement)
-    for failure in failures:
-        _packslip_fail(ctx, failure.check, failure.detail)
-    if failures:
-        ctx.exit(1)
-    ctx.print("packslip-check: ok")
+    code = _check_packslip_statement(ctx, statement)
+    if code:
+        ctx.exit(code)
+    ctx.print(f"{PACKSLIP_CHECK}: ok")

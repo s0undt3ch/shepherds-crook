@@ -1,4 +1,4 @@
-"""Tests for ``toolr ci plugin-check``: good and deliberately broken fixture plugins."""
+"""Tests for ``toolr pre-commit plugin-check``: good and deliberately broken fixture plugins."""
 
 from __future__ import annotations
 
@@ -12,13 +12,14 @@ import pytest
 
 from toolr.testing import make_context
 
-from tools.ci import SHIM
-from tools.ci import check_plugin
-from tools.ci import newest_release_tag
-from tools.ci import release_tags
-from tools.ci import plugin_check
+from tests.tools.logs import errors
+from tools.precommit.plugin import SHIM
+from tools.precommit.plugin import check_plugin
+from tools.precommit.plugin import newest_release_tag
+from tools.precommit.plugin import plugin_check
+from tools.precommit.plugin import release_tags
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = Path(__file__).resolve().parents[4]
 
 Edit = Callable[[Path], None]
 
@@ -39,6 +40,13 @@ def _write_hooks(plugin: Path, data: dict) -> None:
     (plugin / "hooks" / "hooks.json").write_text(json.dumps(data), encoding="utf-8")
 
 
+def _problems(plugin: Path, *needles: str) -> bool:
+    """True when the check fails with one reported line holding every needle."""
+    ctx = make_context(plugin.parent)
+    code = check_plugin(ctx, plugin)
+    return code == 1 and any(all(n in line for n in needles) for line in errors(ctx))
+
+
 def _replace(path: Path, old: str, new: str) -> None:
     text = path.read_text(encoding="utf-8")
     assert old in text
@@ -46,47 +54,52 @@ def _replace(path: Path, old: str, new: str) -> None:
 
 
 def test_the_real_plugin_passes() -> None:
-    assert check_plugin(REPO_ROOT / "plugin") == []
+    ctx = make_context(REPO_ROOT)
+    assert check_plugin(ctx, REPO_ROOT / "plugin") == 0
+    assert ctx.stderr == ""
 
 
 def test_a_missing_plugin_folder_fails(tmp_path: Path) -> None:
-    assert check_plugin(tmp_path / "nope")
+    ctx = make_context(tmp_path)
+    assert check_plugin(ctx, tmp_path / "nope") == 1
+    assert "plugin-check: " in ctx.stderr
+    assert "nope: not a folder" in ctx.stderr
 
 
 def test_plugin_json_that_does_not_parse_fails(plugin: Path) -> None:
     (plugin / ".claude-plugin" / "plugin.json").write_text("{", encoding="utf-8")
-    assert any("not valid JSON" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "not valid JSON")
 
 
 def test_a_renamed_plugin_fails(plugin: Path) -> None:
     _replace(plugin / ".claude-plugin" / "plugin.json", '"name": "crook"', '"name": "other"')
-    assert any("name must be 'crook'" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "name must be 'crook'")
 
 
 def test_hooks_json_that_does_not_parse_fails(plugin: Path) -> None:
     (plugin / "hooks" / "hooks.json").write_text("[", encoding="utf-8")
-    assert any("not valid JSON" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "not valid JSON")
 
 
 def test_a_bare_crook_in_a_hook_fails(plugin: Path) -> None:
     data = _hooks(plugin)
     data["hooks"]["Stop"][0]["hooks"][0]["command"] = "crook hook stop"
     _write_hooks(plugin, data)
-    assert any("Stop command must be exactly" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "Stop command must be exactly")
 
 
 def test_a_shim_without_the_crook_bin_override_fails(plugin: Path) -> None:
     data = _hooks(plugin)
     data["hooks"]["Stop"][0]["hooks"][0]["command"] = f"{SHIM.replace('CROOK_BIN:-', 'X:-')} hook stop"
     _write_hooks(plugin, data)
-    assert any("Stop command must be exactly" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "Stop command must be exactly")
 
 
 def test_the_wrong_subcommand_for_an_event_fails(plugin: Path) -> None:
     data = _hooks(plugin)
     data["hooks"]["Stop"][0]["hooks"][0]["command"] = f"{SHIM} hook session-start"
     _write_hooks(plugin, data)
-    assert any("Stop command must be exactly" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "Stop command must be exactly")
 
 
 @pytest.mark.parametrize(("event", "timeout"), [("SessionStart", 30), ("UserPromptSubmit", 120), ("Stop", None)])
@@ -98,93 +111,91 @@ def test_a_wrong_or_missing_timeout_fails(plugin: Path, event: str, timeout: int
     else:
         hook["timeout"] = timeout
     _write_hooks(plugin, data)
-    assert any(f"{event} timeout must be" in e for e in check_plugin(plugin))
+    assert _problems(plugin, f"{event} timeout must be")
 
 
 def test_an_extra_hook_event_fails(plugin: Path) -> None:
     data = _hooks(plugin)
     data["hooks"]["PreToolUse"] = data["hooks"]["Stop"]
     _write_hooks(plugin, data)
-    assert any("events must be exactly" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "events must be exactly")
 
 
 def test_a_missing_hook_event_fails(plugin: Path) -> None:
     data = _hooks(plugin)
     del data["hooks"]["Stop"]
     _write_hooks(plugin, data)
-    assert any("events must be exactly" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "events must be exactly")
 
 
 def test_an_agent_without_frontmatter_fails(plugin: Path) -> None:
     (plugin / "agents" / "child.md").write_text("Invoke the `crook-child` skill.\n", encoding="utf-8")
-    assert any("no frontmatter" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "no frontmatter")
 
 
 def test_an_agent_without_a_name_fails(plugin: Path) -> None:
     _replace(plugin / "agents" / "child.md", "name: child\n", "")
-    assert any("name must be 'child'" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "name must be 'child'")
 
 
 def test_an_agent_naming_a_missing_skill_fails(plugin: Path) -> None:
     _replace(plugin / "agents" / "child.md", "`crook-child`", "`crook-ghost`")
-    errors = check_plugin(plugin)
-    assert any("'crook-ghost', which is not in plugin/skills/" in e for e in errors)
+    assert _problems(plugin, "'crook-ghost', which is not in plugin/skills/")
 
 
 def test_an_agent_naming_no_skill_fails(plugin: Path) -> None:
     _replace(plugin / "agents" / "child.md", "`crook-child`", "the skill")
-    assert any("exactly one" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "exactly one")
 
 
 def test_an_agent_naming_two_skills_fails(plugin: Path) -> None:
     with (plugin / "agents" / "child.md").open("a", encoding="utf-8") as fh:
         fh.write("Also use `crook-coordinator`.\n")
-    assert any("exactly one" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "exactly one")
 
 
 def test_an_agent_listing_skills_in_frontmatter_fails(plugin: Path) -> None:
     _replace(plugin / "agents" / "child.md", "model: sonnet\n", "model: sonnet\nskills: crook-child\n")
-    assert any("must not list `skills:`" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "must not list `skills:`")
 
 
 def test_an_agent_body_over_the_cap_fails(plugin: Path) -> None:
     with (plugin / "agents" / "child.md").open("a", encoding="utf-8") as fh:
         fh.write("More rules.\n" * 40)
-    assert any("over the cap" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "over the cap")
 
 
 def test_a_missing_agent_fails(plugin: Path) -> None:
     (plugin / "agents" / "coordinator.md").unlink()
-    assert any("agent missing" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "agent missing")
 
 
 def test_a_skill_without_a_description_fails(plugin: Path) -> None:
     path = plugin / "skills" / "crook-child" / "SKILL.md"
     lines = [ln for ln in path.read_text(encoding="utf-8").splitlines(keepends=True) if not ln.startswith("description:")]
     path.write_text("".join(lines), encoding="utf-8")
-    assert any("description is missing" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "description is missing")
 
 
 def test_a_skill_whose_name_differs_from_its_folder_fails(plugin: Path) -> None:
     _replace(plugin / "skills" / "crook-child" / "SKILL.md", "name: crook-child", "name: crook-kid")
-    assert any("name must be 'crook-child'" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "name must be 'crook-child'")
 
 
 def test_a_renamed_skill_folder_fails(plugin: Path) -> None:
     (plugin / "skills" / "crook-child").rename(plugin / "skills" / "crook-kid")
-    errors = check_plugin(plugin)
-    assert any("skill missing" in e for e in errors)
+    assert _problems(plugin, "skill missing")
 
 
 def test_a_brief_template_with_reordered_headings_fails(plugin: Path) -> None:
     path = plugin / "skills" / "crook-coordinator" / "brief-template.md"
     _replace(path, "## Goal", "## Zzz")
-    assert any("headings must be" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "headings must be")
 
 
 def test_a_missing_result_template_fails(plugin: Path) -> None:
     (plugin / "skills" / "crook-child" / "result-template.md").unlink()
-    assert any("result-template.md" in e and "missing" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "result-template.md", "missing")
 
 
 def test_a_component_path_key_in_plugin_json_fails(plugin: Path) -> None:
@@ -193,33 +204,33 @@ def test_a_component_path_key_in_plugin_json_fails(plugin: Path) -> None:
         data = json.loads(path.read_text(encoding="utf-8"))
         data[key] = "./elsewhere"
         path.write_text(json.dumps(data), encoding="utf-8")
-        assert any("are not allowed" in e and key in e for e in check_plugin(plugin)), key
+        assert _problems(plugin, "are not allowed", key), key
 
 
 def test_a_matcher_on_a_hook_group_fails(plugin: Path) -> None:
     data = _hooks(plugin)
     data["hooks"]["SessionStart"][0]["matcher"] = "startup"
     _write_hooks(plugin, data)
-    assert any("SessionStart group keys" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "SessionStart group keys")
 
 
 def test_an_extra_key_on_a_hook_fails(plugin: Path) -> None:
     data = _hooks(plugin)
     data["hooks"]["Stop"][0]["hooks"][0]["async"] = True
     _write_hooks(plugin, data)
-    assert any("Stop hook keys" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "Stop hook keys")
 
 
 def test_the_shim_form_in_skill_text_fails(plugin: Path) -> None:
     with (plugin / "skills" / "crook-coordinator" / "SKILL.md").open("a", encoding="utf-8") as fh:
         fh.write(f"\nCall {SHIM} status.\n")
-    assert any("names the shim path" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "names the shim path")
 
 
 def test_a_stray_shim_mention_in_a_supporting_file_fails(plugin: Path) -> None:
     with (plugin / "skills" / "crook-child" / "result-template.md").open("a", encoding="utf-8") as fh:
         fh.write("\nRun ~/.local/share/mise/shims/crook now.\n")
-    assert any("names the shim path" in e for e in check_plugin(plugin))
+    assert _problems(plugin, "names the shim path")
 
 
 # plugin-check --since-last-release, against a throwaway git repo.
@@ -280,7 +291,7 @@ def test_an_unchanged_plugin_passes_against_an_earlier_tag(repo: Path) -> None:
 
 def test_a_tag_on_head_is_not_compared_with_itself(repo: Path) -> None:
     _git(repo, "tag", "v0.1.0")
-    assert release_tags(repo) == []
+    assert release_tags(make_context(repo), repo) == []
     code, output = _run(repo)
     assert code == 0
     assert "no earlier v* release tag" in output
@@ -292,14 +303,14 @@ def test_a_tag_on_an_unmerged_branch_is_ignored(repo: Path) -> None:
     _commit(repo, "side")
     _git(repo, "tag", "v0.2.0")
     _git(repo, "checkout", "-q", "-")
-    assert release_tags(repo) == []
+    assert release_tags(make_context(repo), repo) == []
 
 
 def test_a_tag_that_is_not_a_semver_release_is_ignored(repo: Path) -> None:
     _release(repo, "v1")
     _release(repo, "v0.1.0-rc.1")
     _release(repo, "v0.1.0.extra")
-    assert release_tags(repo) == ["v0.1.0-rc.1"]
+    assert release_tags(make_context(repo), repo) == ["v0.1.0-rc.1"]
 
 
 def test_a_skill_renamed_since_the_tag_fails(repo: Path) -> None:
@@ -376,8 +387,8 @@ def test_a_release_candidate_sorts_below_its_release(repo: Path) -> None:
     _release(repo, "v0.1.0-rc.10")
     _release(repo, "v0.1.0-rc.2")
     _release(repo, "v0.1.0")
-    assert newest_release_tag(repo) == "v0.1.0"
-    assert release_tags(repo) == ["v0.1.0", "v0.1.0-rc.10", "v0.1.0-rc.2", "v0.1.0-rc.1"]
+    assert newest_release_tag(make_context(repo), repo) == "v0.1.0"
+    assert release_tags(make_context(repo), repo) == ["v0.1.0", "v0.1.0-rc.10", "v0.1.0-rc.2", "v0.1.0-rc.1"]
 
 
 def test_a_dot_slash_plugin_dir_is_the_same_as_plugin(repo: Path) -> None:

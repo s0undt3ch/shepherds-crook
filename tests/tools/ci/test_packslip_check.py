@@ -1,6 +1,6 @@
 """Tests for ``toolr ci packslip-check`` in ``tools/ci.py``.
 
-The statement assertions run through ``_packslip_statement_failures`` against
+The statement assertions run through ``_check_packslip_statement`` against
 factory-built statements, so they need no packslip CLI. The orchestration runs
 with a stubbed ``ctx.run``.
 """
@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import tarfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from typing import NamedTuple
 
 import pytest
 
@@ -21,14 +23,33 @@ from toolr.testing import make_context
 from toolr.types import ResolvedPath
 from toolr.utils.command import CommandResult
 
+from tests.tools.logs import errors
 from tools.ci import PACKSLIP_PROJECT
 from tools.ci import PACKSLIP_SOURCE_REPO
-from tools.ci import PackslipFailure
-from tools.ci import _packslip_statement_failures
+from tools.ci import _check_packslip_statement
 from tools.ci import packslip_check
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 StatementFactory = Callable[..., dict[str, Any]]
+
+
+class PackslipFailure(NamedTuple):
+    check: str
+    detail: str
+
+
+def _packslip_statement_failures(statement: object) -> list[PackslipFailure]:
+    """The assertions `_check_packslip_statement` reports, read back from the log, with its exit code tied to them."""
+    ctx = make_context(REPO_ROOT)
+    code = _check_packslip_statement(ctx, statement)
+    lines = errors(ctx)
+    assert code == (1 if lines else 0)
+    failures = []
+    for line in lines:
+        match = re.fullmatch(r"packslip-check: (?P<check>.+?) failed: (?P<detail>.*)", line)
+        assert match is not None, line
+        failures.append(PackslipFailure(match["check"], match["detail"]))
+    return failures
 
 
 def _checks(failures: list[PackslipFailure]) -> list[str]:

@@ -90,7 +90,7 @@ already has are marked.
 | `.codecov.yml` | Adapt | Replace v1's components (`privacy`, `state`, `cli`) with the binary plan's modules; add `plugin` and `mod` only if they carry code with tests; fix `after_n_builds`; fix `ignore` |
 | `.config/nextest.toml` | Adapt | Keep the `ci` JUnit profile. Drop the `release-timing` group: its filters name v1 tests |
 | `cliff.toml` | Keep | The first release, `0.1.0-rc.1`, uses a commit range that starts after `714568f`; later releases rely on tags (Q33) |
-| `tools/ci.py` | Adapt | Keep `targets` and `packslip-check`. Add `stage-archive`, `archive-check` and `plugin-check` |
+| `tools/ci.py` | Adapt | Keep `targets` and `packslip-check`. Add `stage-archive` and `archive-check`; `plugin-check` lives in `tools/precommit/plugin.py` |
 | `tools/release.py` | Adapt | `bump` also writes `plugin.json`'s `version`. The mod has no version file |
 | `tools/precommit/*` | Keep (on `main`) | None |
 | `tools/pyproject.toml`, `tools/uv.lock` | Adapt (on `main`) | Add back `coverage`, `packaging` and `pytest`; relock |
@@ -165,7 +165,7 @@ Needs the plugin plan's first `plugin/` tree. None of these needs Claude.
 
 | Task | Files | ADRs | Check | Done when |
 | --- | --- | --- | --- | --- |
-| M2.1 JSON and frontmatter shape | `tools/ci.py` (`plugin-check`), `tests/tools/ci/test_plugin_check.py` | 0007, 0019, 0025 | Unit tests with good and bad fixture plugins | `plugin.json` and `hooks/hooks.json` parse; each `agents/<role>.md` has frontmatter with a name; each `skills/*/SKILL.md` has `name` and `description` |
+| M2.1 JSON and frontmatter shape | `tools/precommit/plugin.py` (`plugin-check`), `tests/tools/precommit/plugin/test_plugin_check.py` | 0007, 0019, 0025 | Unit tests with good and bad fixture plugins | `plugin.json` and `hooks/hooks.json` parse; each `agents/<role>.md` has frontmatter with a name; each `skills/*/SKILL.md` has `name` and `description` |
 | M2.2 Hook commands call the shim | same | 0019, 0020 | Fixture with a bare `crook` in a hook fails | Every hook command is `"${CROOK_BIN:-${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/shims/crook}" hook <event>` |
 | M2.3 Roles stay thin and name existing skills | same | 0019, 0025 | Fixture with an agent file naming a missing skill fails | Each agent file names a `crook-<role>` skill that exists in `plugin/skills/` |
 | M2.4 No skill removed since the last release | same | 0019 | Fixture git repo with a tag whose agent files name a skill that was then removed | `plugin-check --since-last-release` reads agent files at the newest `v*` tag; skipped with a notice when no tag exists |
@@ -181,9 +181,9 @@ Needs the mod plan's first `mod/` tree. `herdr-app check` needs herdr-app, which
 
 | Task | Files | ADRs | Check | Done when |
 | --- | --- | --- | --- | --- |
-| M3.1 Syntax check of every mod script (Q34) | `tools/ci.py` (`mod-check`) | 0019 | Fixture with a syntax error fails | `node --check` passes on each `.js` file in `mod/` |
-| M3.2 `mod.json` shape (Q34) | same | 0019 | Fixture with a missing field fails | Fields the mod plan names are present |
-| M3.3 Mod exec calls go through the shim | same, with the ast-grep rules in `tools/ast-grep` (spike 33) | 0019, 0029 | `ast-grep test`; fixture with `exec("crook", …)` fails | Every `exec` uses `CROOK_BIN` or the shim path, or opens a link (0029) |
+| M3.1 Syntax check of every mod script (Q34) | `tools/precommit/mod.py` (`mod-syntax`), `.pre-commit-config.yaml` | 0019 | A script with a syntax error fails the hook | `node --check` passes on each `.js` file in `mod/` |
+| M3.2 `mod.json` shape (Q34) | `tools/precommit/mod.py` (`mod-check`, a prek hook) | 0019 | Fixture with a missing field fails | Fields the mod plan names are present |
+| M3.3 Mod exec calls go through the shim | `tools/precommit/mod.py` (`mod-ast-grep`, `ast-grep-test`), `.pre-commit-config.yaml`, rules in `tools/ast-grep` (spike 33) | 0019, 0029 | `ast-grep test`; fixture with `exec("crook", …)` fails | Every `exec` uses `CROOK_BIN` or the shim path, or opens a link (0029) |
 | M3.4 The mod's own tests, if any | as the mod plan sets up | 0019 | CI job | Runs, validates against the committed schemas (Q5) and uploads coverage under a `mod` flag |
 | M3.5 `herdr-app check mod/` in pre-commit (Q34) | `.pre-commit-config.yaml`, `.github/workflows/ci.yml` (`SKIP`) | 0019 | Local `prek run`; CI log shows it skipped | Runs when `herdr-app` is on `PATH`; CI sets `SKIP` for it, as v1 did for `tsc` |
 | M3.6 CodeQL for JavaScript | `.github/workflows/codeql.yml` | 0022 | Workflow run | `javascript-typescript` analysis passes |

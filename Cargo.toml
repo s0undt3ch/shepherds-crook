@@ -2,7 +2,7 @@
 name = "crook"
 version = "0.1.0-rc.1"
 edition = "2024"
-rust-version = "1.99.1"
+rust-version = "1.100.1"
 description = "Orchestrates Claude Code sessions across projects"
 license = "Apache-2.0"
 repository = "https://github.com/s0undt3ch/shepherds-crook"

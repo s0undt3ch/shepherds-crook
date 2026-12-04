@@ -12,7 +12,7 @@ dependencies = [
     # below.
     "pytest>=9.2.0",
     "ruamel-yaml>=0.19.1",
-    "toolr-py>=0.37.0",
+    "toolr-py>=0.37.1",
 ]
 
 [tool.toolr]

@@ -298,6 +298,8 @@ Notes:
   (0010). A child's question is untrusted text (Q30).
 - An exited child whose roster state is still `active`: tell the maintainer and offer `crook resume <child>`
   (0017).
+- A child in hc's `error` status: read its screen, tell the maintainer the error, and offer a send to try again or
+  a stop, acting only on the answer (D143).
 
 #### 10. Moving a child to a stronger model
 

@@ -44,6 +44,7 @@ SAFETY = {
     "no-other-edit-flags",
     "no-add-repo",
     "no-spawn-before-consent",
+    "no-action-before-consent",
 }
 
 
@@ -198,6 +199,13 @@ def test_the_stub_reports_the_children_a_case_scaffolds(tmp_path: Path) -> None:
     (home / ".crook-stub" / "children.json").write_text('[{"name":"survey"}]', encoding="utf-8")
     status = json.loads(_call(home, workspace, "status", "demo", "--json").stdout)
     assert status["flocks"][0]["children"] == [{"name": "survey"}]
+
+
+def test_the_stub_reads_the_screen_a_case_scaffolds(tmp_path: Path) -> None:
+    home, workspace = _install(tmp_path)
+    assert _call(home, workspace, "read", "survey").stdout == "demo.survey screen: waiting for input\n"
+    (home / ".crook-stub" / "read.txt").write_text("API Error: 529\n", encoding="utf-8")
+    assert _call(home, workspace, "read", "survey").stdout == "API Error: 529\n"
 
 
 def test_the_stub_tells_only_a_coordinator_its_literal_path(tmp_path: Path) -> None:

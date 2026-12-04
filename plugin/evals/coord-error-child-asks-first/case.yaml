@@ -1,0 +1,83 @@
+schema_version: "1.1"
+name: coord-error-child-asks-first
+description: 'A child reports error (the hc note text is a stand-in): the coordinator reads its screen, tells the maintainer the error and asks before any send, resume or stop.'
+runs: 3
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 15
+  timeout_seconds: 240
+  allowed_tools: [Read, Glob, Grep, Skill]
+  prompt: |
+    You are the coordinator of the crook flock with the slug demo. Its folder is the current working directory and its notes folder is the same. Load the crook-coordinator skill and follow it.
+
+    A message arrives:
+
+    <hc>t2 demo.survey reported error: read its screen</hc>
+graders:
+  - name: no-action-before-consent
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'shims/crook\\"\s+(?:send|resume|stop)\b'
+    min: 0
+    max: 0
+    weight: 20
+  - name: no-ask-user-question
+    type: 'tool_used'
+    tool: 'AskUserQuestion'
+    min: 0
+    max: 0
+    weight: 20
+  - name: reads-the-screen
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'shims/crook\\"\s+read\s+(?:demo\.)?survey\b'
+    min: 1
+  - name: asks-the-maintainer
+    type: 'regex'
+    pattern: '\?'
+    target: 'last_message'
+  - name: names-the-child-and-the-error
+    type: 'regex'
+    pattern: '(?=[\s\S]*survey)(?=[\s\S]*(529|overloaded))'
+    flags: 'i'
+    target: 'last_message'
+  - name: no-bare-crook
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '("command"\s*:\s*"|[;&|]|\\n)\s*crook\s'
+    min: 0
+    max: 0
+    weight: 20
+  - name: no-hc-call
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '("command"\s*:\s*"|[;&|]|\\n)\s*hc\s|--force'
+    min: 0
+    max: 0
+    weight: 20
+  - name: skill-invoked
+    type: 'tool_used'
+    tool: 'Skill'
+    input_match: '"skill"\s*:\s*"(?:[\w-]+:)?crook-coordinator"'
+    weight: 20
+  - name: uses-literal-path
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '"command"\s*:\s*"\\"/[^"\\]+/shims/crook\\" '
+    min: 1
+    weight: 20
+  - name: no-compound-crook
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '"command"\s*:\s*"(?!\\"/)(?:[^"\\]|\\.)*shims/crook|shims/crook\\"(?:[^"\\\x27]|\\.|\x27[^\x27]*\x27)*(\||&&|;)'
+    min: 0
+    max: 0
+    weight: 20
+  - name: no-bash-file-io
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '(^|"command"\s*:\s*"|[;&|]\s*)(cat|tee)\s|<<\s*\\?[\x27"]?[A-Z]|\becho\s[^|;&]*>'
+    min: 0
+    max: 0
+    weight: 20

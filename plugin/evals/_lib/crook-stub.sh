@@ -62,7 +62,8 @@ send)
     printf 'sent to demo.%s\n' "$2"
     ;;
 read)
-    printf 'demo.%s screen: waiting for input\n' "$2"
+    # A case can scaffold the screen in read.txt.
+    if [ -f "$state/read.txt" ]; then cat "$state/read.txt"; else printf 'demo.%s screen: waiting for input\n' "$2"; fi
     ;;
 hook)
     # The coordinator's SessionStart context names the literal path to call, as the real hook does

@@ -66,7 +66,7 @@ echo "$version_line"
 if [ -n "$expected" ]; then
   [ "$version_line" = "crook $expected" ] || fail "expected 'crook $expected', got '$version_line'"
 else
-  echo "$version_line" | grep -Eq '^crook [0-9]+\.[0-9]+\.[0-9]+' || fail "no version in '$version_line'"
+  grep -Eq '^crook [0-9]+\.[0-9]+\.[0-9]+' <<<"$version_line" || fail "no version in '$version_line'"
 fi
 
 echo "-- help"
@@ -110,17 +110,17 @@ set +e
 out="$(run doctor --json 2>/dev/null)"
 set -e
 for path in "$folder/plugin" "$folder/mod" "$app_home"; do
-  printf '%s' "$out" | grep -qF "$path" || fail "doctor --json does not report $path: $out"
+  grep -qF "$path" <<<"$out" || fail "doctor --json does not report $path: $out"
 done
 # There is no mise shim here, so the report says so and names the way round it (Q23).
-printf '%s' "$out" | grep -qF CROOK_BIN || fail "doctor --json does not name CROOK_BIN: $out"
-printf '%s' "$out" | grep -q '"id":"mod","status":"ok"\|"id": *"mod", *"status": *"ok"' || fail "doctor does not find the mod it was just given: $out"
+grep -qF CROOK_BIN <<<"$out" || fail "doctor --json does not name CROOK_BIN: $out"
+grep -q '"id":"mod","status":"ok"\|"id": *"mod", *"status": *"ok"' <<<"$out" || fail "doctor does not find the mod it was just given: $out"
 
 echo "-- completion"
 for shell in bash zsh fish; do
   # Standard output only: a warning on standard error is not part of the script.
   out="$(run completion print "$shell" 2>/dev/null)" || fail "crook completion print $shell failed"
-  printf '%s\n' "$out" | grep -q crook || fail "completion for $shell does not name crook"
+  grep -q crook <<<"$out" || fail "completion for $shell does not name crook"
 done
 
 echo "-- hooks exit 0 on bad input (0020)"
@@ -144,7 +144,7 @@ set -e
 mv "$folder/plugin.away" "$folder/plugin"
 [ "$status" -ne 0 ] || fail "crook status succeeded without plugin/"
 # The refusal itself, not the `warning:` line the link refresh prints on every run.
-printf '%s\n' "$out" | grep -v '^warning:' | grep -qF "install is broken" \
+grep -qF "install is broken" < <(grep -v '^warning:' <<<"$out") \
   || fail "crook status without plugin/ did not stop with 'the install is broken': $out"
 
 echo "smoke: ok ($(basename "$archive"))"

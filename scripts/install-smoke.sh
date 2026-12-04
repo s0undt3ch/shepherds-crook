@@ -19,7 +19,7 @@ fail() {
   exit 2
 }
 version="${1#v}"
-printf '%s' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?$' \
+grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?$' <<<"$version" \
   || fail "'$1' is not X.Y.Z or X.Y.Z-rc.N"
 mise_bin="$(command -v mise)" || fail "mise is not on PATH"
 jq_bin="$(command -v jq)" || fail "jq is not on PATH"

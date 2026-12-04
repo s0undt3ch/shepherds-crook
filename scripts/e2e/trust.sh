@@ -25,9 +25,9 @@ while :; do
   [ $((SECONDS - start)) -lt "$limit" ] || die "still prompting after $limit s"
   screen="$(hc read "$t")" || die "cannot read terminal $t"
   path=''
-  if printf '%s' "$screen" | grep -q 'Accessing workspace:'; then
+  if grep -q 'Accessing workspace:' <<<"$screen"; then
     path="$(printf '%s\n' "$screen" | awk '/Accessing workspace:/{f=1; next} f && NF {print $1; exit}')"
-  elif printf '%s' "$screen" | grep -q "hasn't worked here before"; then
+  elif grep -q "hasn't worked here before" <<<"$screen"; then
     path="$(printf '%s\n' "$screen" | awk "/hasn't worked here before/{print prev; exit} NF {prev=\$1}")"
   fi
   if [ -z "$path" ]; then

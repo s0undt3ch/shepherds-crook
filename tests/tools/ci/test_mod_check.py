@@ -205,6 +205,29 @@ def test_a_script_in_a_subfolder_is_checked(mod: Path) -> None:
     assert _problems(mod, "x.mjs")
 
 
+def test_an_exec_of_the_link_opener_passes(mod: Path) -> None:
+    # ADR 0029: a link opens with `open` or `xdg-open`, the one exec that is not crook.
+    _append(mod, "\nasync function good(u) {\n  const v = openUrlArgv(p, u);\n  await exec(v[0], v.slice(1), {});\n}\n")
+    assert not _problems(mod, "exec must")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "const v = otherArgv(u); await exec(v[0], v.slice(1));",
+        "const v = openUrlArgv(p, u); const w = [u]; await exec(w[0], w.slice(1));",
+        "const v = openUrlArgv(p, u); await exec(v[1], v.slice(1));",
+        "const v = openUrlArgv(p, u); await exec(v[0], [u]);",
+        "let v = openUrlArgv(p, u); v = [u]; await exec(v[0], v.slice(1));",
+        "await exec(v[0], v.slice(1));",
+        "{ const v = openUrlArgv(p, u); } await exec(v[0], v.slice(1));",
+    ],
+)
+def test_an_exec_that_is_not_the_link_opener_fails(mod: Path, body: str) -> None:
+    _append(mod, f"\nasync function bad(u) {{ {body} }}\n")
+    assert _problems(mod, 'exec must run "sh"')
+
+
 def test_an_exec_through_the_shim_passes(mod: Path) -> None:
     _append(mod, '\nasync function good() { await exec("sh", crookArgv(["status"]), {}); }\n')
     assert not _problems(mod, "exec must run")

@@ -640,9 +640,28 @@ def _exec_problems(path: Path, text: str) -> list[str]:
             and comma[1] == ","
             and second[1] == "crookArgv"
             and paren[1] == "("
-        ):
+        ) and not _is_link_opener(tokens, j + 1):
             problems.append(f'{path}:{line}: exec must run "sh" with crookArgv(...), the shim script')
     return problems
+
+
+def _is_link_opener(tokens: list[Token], start: int) -> bool:
+    """`exec(v[0], v.slice(1)` where `v` is bound by `const v = openUrlArgv(` in a block that holds the call (ADR 0029)."""
+    if start >= len(tokens) or tokens[start][0] != "ident":
+        return False
+    name = tokens[start][1]
+    words = [t[1] for t in tokens[start : start + 12]]
+    if words[:11] != [name, "[", "0", "]", ",", name, ".", "slice", "(", "1", ")"] or words[11:] not in ([","], [")"]):
+        return False
+    bindings = [k for k in range(start) if [t[1] for t in tokens[k : k + 3]] == ["const", name, "="]]
+    if not bindings or [t[1] for t in tokens[bindings[-1] + 3 : bindings[-1] + 5]] != ["openUrlArgv", "("]:
+        return False
+    depth = 0
+    for t in tokens[bindings[-1] : start]:
+        depth += {"{": 1, "}": -1}.get(t[1], 0)
+        if depth < 0:
+            return False
+    return True
 
 
 def _shim_script_problems(lib: Path) -> list[str]:

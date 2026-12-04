@@ -54,6 +54,7 @@ nothing to build.
 | [0027](../architecture/decisions/0027-the-coordinator-calls-crook-by-a-literal-path.md) The coordinator calls crook by a literal path | 5.1, 5.3, 8.5 | P3.1a, P5.1 | – | S3 |
 | [0029](../architecture/decisions/0029-each-flock-s-brief-links-and-repositories.md) Each flock's brief, links and repositories | F1.1 to F2.5, F3.1 | F4.1, F4.2 | F0.1, F5.1 to F5.6 | F6.1, F6.2 |
 | [0030](../architecture/decisions/0030-the-flock-window-shows-each-repository-and-the-children-working-in-it.md) The Flock window shows each repository and the children working in it | – | – | W0 to W3 | – |
+| [0031](../architecture/decisions/0031-the-flock-window-shows-each-child-s-branch-and-every-state-a-child-can-be-in.md) The Flock window shows each child's branch and every state a child can be in | – | – | W1, W2 | – |
 
 Every accepted ADR with something to build has at least one task. 0011 is Rejected; the plans cite it only as
 history.

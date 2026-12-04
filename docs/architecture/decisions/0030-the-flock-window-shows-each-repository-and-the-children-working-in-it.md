@@ -8,9 +8,14 @@ decision-makers:
 links:
 - target: 29
   kind: amends
+- target: 31
+  kind: amendedby
 ---
 
 # The Flock window shows each repository and the children working in it
+
+Amended by [0031](0031-the-flock-window-shows-each-child-s-branch-and-every-state-a-child-can-be-in.md): the branch
+shows on each child row, not the repository row, and a child has eight states, not four.
 
 ## Context and problem statement
 

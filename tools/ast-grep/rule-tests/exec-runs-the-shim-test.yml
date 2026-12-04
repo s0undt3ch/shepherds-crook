@@ -1,0 +1,31 @@
+id: exec-runs-the-shim
+valid:
+  - 'async function good() { await exec("sh", crookArgv(["status"]), {}); }'
+  - "async function good() { await exec('sh', crookArgv([])); }"
+  - "async function good() {\n  await exec(\n    \"sh\",\n    crookArgv([\"status\"]),\n    {},\n  );\n}"
+  - "async function good(u) {\n  const v = openUrlArgv(p, u);\n  await exec(v[0], v.slice(1), {});\n}"
+  - "function f(u) { const v = openUrlArgv(p, u); if (v) { cx.spawn(async () => { await exec(v[0], v.slice(1), {}); }); } }"
+  - 'const m = /x/.exec("x"); const t = `exec("crook")`; const q = "exec(\"crook\")"; // exec("crook")'
+  - '/* exec("crook") */ const d = 4 / 2 / 1;'
+invalid:
+  - 'async function bad() { await exec("crook", ["status"]); }'
+  - "async function bad() { await exec('crook', ['status']); }"
+  - 'async function bad() { await exec("sh", ["-c", "crook status"]); }'
+  - 'async function bad() { await exec(program, args); }'
+  - "async function bad() { await exec(\n  \"crook\", []); }"
+  - "async function bad() { await exec\n(\"crook\", []); }"
+  - 'async function bad() { await exec/**/("crook", []); }'
+  - 'async function bad() { await exec?.("crook", []); }'
+  - 'async function bad() { await exec("sh", ["-c", "x"]); }'
+  - 'async function bad() { const s = "// not a comment"; await exec("crook", []); }'
+  - 'async function bad() { const s = `${await exec("crook", [])}`; }'
+  - 'async function bad() { await exec(`sh`, crookArgv([])); }'
+  - 'async function bad() { await exec("sh", other(crookArgv([]))); }'
+  - 'async function bad(u) { const v = otherArgv(u); await exec(v[0], v.slice(1)); }'
+  - 'async function bad(u) { const v = openUrlArgv(p, u); const w = [u]; await exec(w[0], w.slice(1)); }'
+  - 'async function bad(u) { const v = openUrlArgv(p, u); await exec(v[1], v.slice(1)); }'
+  - 'async function bad(u) { const v = openUrlArgv(p, u); await exec(v[0], [u]); }'
+  - 'async function bad(u) { let v = openUrlArgv(p, u); v = [u]; await exec(v[0], v.slice(1)); }'
+  - 'async function bad(u) { await exec(v[0], v.slice(1)); }'
+  - 'async function bad(u) { { const v = openUrlArgv(p, u); } await exec(v[0], v.slice(1)); }'
+  - 'function a(u) { const v = openUrlArgv(p, u); } function b(v) { exec(v[0], v.slice(1)); }'

@@ -1,0 +1,20 @@
+id: shim-script-is-exact
+language: JavaScript
+severity: error
+message: SHIM_SCRIPT is not assigned exactly the shim expression (missing, changed or built from pieces)
+# The regex is tools/ci.py's SHIM inside `exec … "$@"`, single-quoted; a test in test_mod_check.py holds them equal.
+files: ["**/lib.js"]
+rule:
+  kind: program
+  not:
+    has:
+      stopBy: end
+      kind: variable_declarator
+      all:
+        - has:
+            field: name
+            regex: ^SHIM_SCRIPT$
+        - has:
+            field: value
+            kind: string
+            regex: ^'exec "\$\{CROOK_BIN:-\$\{MISE_DATA_DIR:-\$\{XDG_DATA_HOME:-\$HOME/\.local/share\}/mise\}/shims/crook\}" "\$@"'$

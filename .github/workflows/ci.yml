@@ -146,14 +146,14 @@ jobs:
         with:
           cache-prefix: ${{ env.CACHE_SEED }}|setup-toolr|mod-check
 
-      # Node comes from mise.toml, so CI runs the same version as a local `mise install`.
-      - name: Set up Node
+      # Node and ast-grep come from mise.toml, so CI runs the same versions as a local `mise install`.
+      - name: Set up Node and ast-grep
         uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: node
+          install_args: node ast-grep
           cache: true
-          cache_key_prefix: ${{ env.CACHE_SEED }}|mise|${{ env.MISE_VERSION }}|node|mod-check|${{ runner.os }}|${{ runner.arch }}
+          cache_key_prefix: ${{ env.CACHE_SEED }}|mise|${{ env.MISE_VERSION }}|node-ast-grep|mod-check|${{ runner.os }}|${{ runner.arch }}
 
       # Syntax of each script, the `mod.json` shape and the crook shim. herdr-app is not installed here.
       - name: Check the mod files
@@ -382,15 +382,15 @@ jobs:
         with:
           cache-prefix: ${{ env.CACHE_SEED }}|setup-toolr|test-tools
 
-      # The mod-check tests run `node --check`.
-      # Node comes from mise.toml, so CI runs the same version as a local `mise install`.
-      - name: Set up Node
+      # The mod-check tests run `node --check` and the ast-grep rules.
+      # Node and ast-grep come from mise.toml, so CI runs the same versions as a local `mise install`.
+      - name: Set up Node and ast-grep
         uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
         with:
           version: ${{ env.MISE_VERSION }}
-          install_args: node
+          install_args: node ast-grep
           cache: true
-          cache_key_prefix: ${{ env.CACHE_SEED }}|mise|${{ env.MISE_VERSION }}|node|test-tools|${{ runner.os }}|${{ runner.arch }}
+          cache_key_prefix: ${{ env.CACHE_SEED }}|mise|${{ env.MISE_VERSION }}|node-ast-grep|test-tools|${{ runner.os }}|${{ runner.arch }}
 
       # `--no-sync`: the action already synced the venv, so a missing or stale one fails fast.
       - name: Run the tools tests with coverage

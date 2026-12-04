@@ -1,0 +1,8 @@
+id: exec-is-called-directly
+valid:
+  - 'import { exec, home } from "herdr";'
+  - 'await exec("sh", crookArgv([]));'
+  - 'const o = { exec: 1 }; const m = /x/.exec("x"); h.exec;'
+invalid:
+  - 'const run = exec;'
+  - 'f(exec);'

@@ -1,0 +1,11 @@
+id: herdr-exec-import
+valid:
+  - 'import { run, exec, home } from "herdr";'
+  - 'import { View, div } from "gpui-kit";'
+  - 'import * as g from "gpui-kit";'
+invalid:
+  - 'import { exec as ex } from "herdr";'
+  - "import { exec as ex } from 'herdr';"
+  - 'import * as h from "herdr";'
+  - 'import h from "herdr";'
+  - 'import h, { exec } from "herdr";'

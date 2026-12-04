@@ -458,241 +458,25 @@ def _check_mod_syntax(mod: Path, errors: list[str]) -> None:
             errors.append(f"{script}: node --check failed: {' | '.join(detail)}")
 
 
-Token = tuple[str, str, int]  # kind (ident, str, tpl, num, punct), text, line
-
-# After these a `/` starts a regular expression; after any other identifier, number, `)`, `]` or `}` it divides.
-_REGEX_AFTER_WORDS = {"return", "typeof", "case", "of", "in", "instanceof", "delete", "void", "throw", "new", "else", "do"}
-_IDENT_START = re.compile(r"[A-Za-z_$\u0080-\uffff]")
-_IDENT = re.compile(r"[\w$\u0080-\uffff]+")
+AST_GREP_CONFIG = Path(__file__).resolve().parent / "ast-grep" / "sgconfig.yml"
 
 
-class _Tokenizer:
-    """Just enough JavaScript lexing to find calls: comments are dropped; strings, template literals and
-    regular expressions are single tokens, so a `//` or a quote inside one hides nothing and a call inside
-    a comment or a string is not seen. Calls inside a template's `${}` are tokenised as code."""
-
-    def __init__(self, text: str) -> None:
-        self.text = text
-        self.tokens: list[Token] = []
-        self.line = 1
-        self._scan(0, nested=False)
-
-    def _regex_allowed(self) -> bool:
-        if not self.tokens:
-            return True
-        kind, text, _ = self.tokens[-1]
-        if kind == "punct":
-            return text not in ")]}"
-        return kind == "ident" and text in _REGEX_AFTER_WORDS
-
-    def _quoted(self, i: int, quote: str) -> int:
-        start, j = i, i + 1
-        while j < len(self.text) and self.text[j] != quote:
-            if self.text[j] == "\\":
-                j += 1
-            if j < len(self.text) and self.text[j] == "\n":
-                self.line += 1
-            j += 1
-        self.tokens.append(("str", self.text[start : j + 1], self.line))
-        return j + 1
-
-    def _template(self, i: int) -> int:
-        j = i + 1
-        self.tokens.append(("tpl", "`", self.line))
-        while j < len(self.text) and self.text[j] != "`":
-            if self.text[j] == "\\":
-                j += 1
-            elif self.text.startswith("${", j):
-                j = self._scan(j + 2, nested=True)
-                continue
-            if j < len(self.text) and self.text[j] == "\n":
-                self.line += 1
-            j += 1
-        return j + 1
-
-    def _regex(self, i: int) -> int:
-        j, in_class = i + 1, False
-        while j < len(self.text) and self.text[j] != "\n":
-            c = self.text[j]
-            if c == "\\":
-                j += 1
-            elif c == "[":
-                in_class = True
-            elif c == "]":
-                in_class = False
-            elif c == "/" and not in_class:
-                break
-            j += 1
-        j += 1
-        while j < len(self.text) and self.text[j].isalpha():
-            j += 1
-        self.tokens.append(("str", "/regex/", self.line))
-        return j
-
-    def _scan(self, i: int, *, nested: bool) -> int:
-        text, depth = self.text, 0
-        while i < len(text):
-            c = text[i]
-            if c == "\n":
-                self.line += 1
-                i += 1
-            elif c.isspace():
-                i += 1
-            elif text.startswith("//", i):
-                while i < len(text) and text[i] != "\n":
-                    i += 1
-            elif text.startswith("/*", i):
-                end = text.find("*/", i + 2)
-                end = len(text) if end < 0 else end + 2
-                self.line += text.count("\n", i, end)
-                i = end
-            elif c in "\"'":
-                i = self._quoted(i, c)
-            elif c == "`":
-                i = self._template(i)
-            elif _IDENT_START.match(c):
-                m = _IDENT.match(text, i)
-                self.tokens.append(("ident", m.group(), self.line))
-                i = m.end()
-            elif c.isdigit():
-                m = re.compile(r"[\w.]+").match(text, i)
-                self.tokens.append(("num", m.group(), self.line))
-                i = m.end()
-            elif c == "/" and self._regex_allowed():
-                i = self._regex(i)
-            else:
-                if nested and c == "}" and depth == 0:
-                    return i + 1
-                depth += (c == "{") - (c == "}")
-                if text.startswith("?.", i) and not text[i + 2 : i + 3].isdigit():
-                    self.tokens.append(("punct", "?.", self.line))
-                    i += 2
-                else:
-                    self.tokens.append(("punct", c, self.line))
-                    i += 1
-        return i
-
-
-def _string_value(token: str) -> str:
-    """The value of a quoted string token, with the common escapes decoded."""
-    return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), token[1:-1])
-
-
-def _herdr_names(tokens: list[Token]) -> tuple[set[str], set[str], set[int]]:
-    """Local names bound to `exec` by an import from "herdr", the namespace names, and the import's token indices."""
-    funcs, spaces, in_import = {"exec"}, set(), set()
-    for i, (kind, text, _) in enumerate(tokens):
-        if kind != "ident" or text != "import":
-            continue
-        end = i + 1
-        while end < len(tokens) and not (tokens[end][0] == "ident" and tokens[end][1] == "from"):
-            if tokens[end][1] == ";" or tokens[end][1] == "import":
-                break
-            end += 1
-        if end + 1 >= len(tokens) or tokens[end][1] != "from" or tokens[end + 1][0] != "str":
-            continue
-        if _string_value(tokens[end + 1][1]) != "herdr":
-            continue
-        in_import.update(range(i, end + 2))
-        clause = [t[1] for t in tokens[i + 1 : end]]
-        for j, word in enumerate(clause):
-            if word == "as" and j + 1 < len(clause):
-                (funcs if j > 0 and clause[j - 1] == "exec" else spaces if clause[j - 1] == "*" else set()).add(clause[j + 1])
-        if clause and clause[0] not in {"{", "*"}:
-            spaces.add(clause[0])  # a default import: `h.exec(...)`
-    return funcs, spaces, in_import
-
-
-def _exec_problems(path: Path, text: str) -> list[str]:
-    """Every use of herdr's `exec` in a script that is not `exec("sh", crookArgv(...))`."""
-    tokens = _Tokenizer(text).tokens
-    funcs, spaces, in_import = _herdr_names(tokens)
-    problems: list[str] = []
-
-    def at(i: int) -> Token:
-        return tokens[i] if i < len(tokens) else ("", "", 0)
-
-    for i, (kind, word, line) in enumerate(tokens):
-        if kind != "ident" or i in in_import:
-            continue
-        after_dot = at(i - 1)[1] in {".", "?."} if i else False
-        j = None  # index of the token after the callee
-        if word in funcs and not after_dot:
-            j = i + 1
-        elif word in spaces and not after_dot and at(i + 1)[1] in {".", "?."} and at(i + 2)[1] == "exec":
-            j = i + 3
-        elif word in spaces and not after_dot and at(i + 1)[1] == "[":
-            problems.append(f"{path}:{line}: `{word}[...]` hides which function is called")
-            continue
-        if j is None:
-            continue
-        if at(j)[1] == "?.":
-            j += 1
-        if at(j)[1] != "(":
-            if at(j)[1] != ":":  # `{ exec: 1 }` is a property name, not a use
-                problems.append(f"{path}:{line}: `{word}` is used without being called directly as exec(...)")
-            continue
-        first, comma, second, paren = at(j + 1), at(j + 2), at(j + 3), at(j + 4)
-        if not (
-            first[0] == "str"
-            and first[1][0] in "\"'"
-            and _string_value(first[1]) == "sh"
-            and comma[1] == ","
-            and second[1] == "crookArgv"
-            and paren[1] == "("
-        ) and not _is_link_opener(tokens, j + 1):
-            problems.append(f'{path}:{line}: exec must run "sh" with crookArgv(...), the shim script')
-    return problems
-
-
-def _is_link_opener(tokens: list[Token], start: int) -> bool:
-    """`exec(v[0], v.slice(1)` where `v` is bound by `const v = openUrlArgv(` in a block that holds the call (ADR 0029)."""
-    if start >= len(tokens) or tokens[start][0] != "ident":
-        return False
-    name = tokens[start][1]
-    words = [t[1] for t in tokens[start : start + 12]]
-    if words[:11] != [name, "[", "0", "]", ",", name, ".", "slice", "(", "1", ")"] or words[11:] not in ([","], [")"]):
-        return False
-    bindings = [k for k in range(start) if [t[1] for t in tokens[k : k + 3]] == ["const", name, "="]]
-    if not bindings or [t[1] for t in tokens[bindings[-1] + 3 : bindings[-1] + 5]] != ["openUrlArgv", "("]:
-        return False
-    depth = 0
-    for t in tokens[bindings[-1] : start]:
-        depth += {"{": 1, "}": -1}.get(t[1], 0)
-        if depth < 0:
-            return False
-    return True
-
-
-def _shim_script_problems(lib: Path) -> list[str]:
-    """`SHIM_SCRIPT` in lib.js is assigned exactly the shim expression (string pieces joined by `+`)."""
-    tokens = _Tokenizer(lib.read_text(encoding="utf-8")).tokens
-    expected = f'exec {SHIM} "$@"'
-    for i, (kind, text, _) in enumerate(tokens):
-        if kind == "ident" and text == "SHIM_SCRIPT" and tokens[i + 1][1:2] == ("=",):
-            j, value = i + 2, ""
-            while j < len(tokens) and tokens[j][0] == "str" and tokens[j][1][0] in "\"'":
-                value += _string_value(tokens[j][1])
-                j += 1
-                if tokens[j][1] == "+":
-                    j += 1
-                else:
-                    break
-            if value == expected and tokens[j][1] in {";", ""}:
-                return []
-            return [f"{lib}: SHIM_SCRIPT is not assigned exactly `{expected}`"]
-    return [f"{lib}: SHIM_SCRIPT is not defined"]
-
-
-def _check_mod_exec(mod: Path, errors: list[str]) -> None:
-    """Every use of `exec` runs `sh` with `crookArgv(...)`, and the script in lib.js is the exact shim."""
-    for script in _mod_scripts(mod):
-        errors.extend(_exec_problems(script, script.read_text(encoding="utf-8")))
-    lib = mod / "lib.js"
-    if lib.is_file():
-        errors.extend(_shim_script_problems(lib))
-    else:
-        errors.append(f"{lib}: missing, so the shim script cannot be checked")
+def _check_mod_rules(mod: Path, errors: list[str]) -> None:
+    """The ast-grep rules in `tools/ast-grep`: every `exec` runs the shim or the link opener, and lib.js holds the exact shim."""
+    if not (mod / "lib.js").is_file():
+        errors.append(f"{mod / 'lib.js'}: missing, so the shim script cannot be checked")
+    argv = ["ast-grep", "scan", "--config", str(AST_GREP_CONFIG), "--json=stream", str(mod)]
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=120)
+    except FileNotFoundError:
+        errors.append("ast-grep is not installed: run `mise install`")
+        return
+    findings = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
+    for f in findings:
+        errors.append(f"{f['file']}:{f['range']['start']['line'] + 1}: {f['message']} ({f['ruleId']})")
+    if result.returncode not in (0, 1) or (result.returncode == 1 and not findings):
+        detail = (result.stderr.strip().splitlines() or ["no output"])[0:4]
+        errors.append(f"ast-grep scan failed: {' | '.join(detail)}")
 
 
 def check_mod(mod: Path) -> list[str]:
@@ -702,7 +486,7 @@ def check_mod(mod: Path) -> list[str]:
         return [f"{mod}: not a folder"]
     _check_mod_json(mod, errors)
     _check_mod_syntax(mod, errors)
-    _check_mod_exec(mod, errors)
+    _check_mod_rules(mod, errors)
     return errors
 
 
@@ -712,8 +496,9 @@ def mod_check(ctx: Context, *, mod_dir: str = "mod") -> None:
 
     Runs `node --check` on each `.js` file; checks that `mod.json` holds `place`, `title`, an `overlay`
     with `kind`, `width` and `height`, and a non-empty `palette` whose entries hold `title`, `command`,
-    `args` and `words`; and that every `exec(` in the mod runs `sh` with `crookArgv(...)`, whose script
-    in `lib.js` is the exact shim expression (so `CROOK_BIN` and the shim path are the only ways in).
+    `args` and `words`; and runs the ast-grep rules in `tools/ast-grep`: every `exec(` in the mod runs `sh`
+    with `crookArgv(...)` or opens a link (ADR 0029), and the script in `lib.js` is the exact shim expression
+    (so `CROOK_BIN` and the shim path are the only ways in).
 
     Args:
         mod_dir: The mod folder, relative to the repository root.

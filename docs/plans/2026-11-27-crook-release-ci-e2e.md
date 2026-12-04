@@ -183,7 +183,7 @@ Needs the mod plan's first `mod/` tree. `herdr-app check` needs herdr-app, which
 | --- | --- | --- | --- | --- |
 | M3.1 Syntax check of every mod script (Q34) | `tools/ci.py` (`mod-check`) | 0019 | Fixture with a syntax error fails | `node --check` passes on each `.js` file in `mod/` |
 | M3.2 `mod.json` shape (Q34) | same | 0019 | Fixture with a missing field fails | Fields the mod plan names are present |
-| M3.3 Mod exec calls go through the shim | same | 0019 | Fixture with `exec("crook", …)` fails | Every `exec` of crook uses `CROOK_BIN` or the shim path |
+| M3.3 Mod exec calls go through the shim | same, with the ast-grep rules in `tools/ast-grep` (spike 33) | 0019, 0029 | `ast-grep test`; fixture with `exec("crook", …)` fails | Every `exec` uses `CROOK_BIN` or the shim path, or opens a link (0029) |
 | M3.4 The mod's own tests, if any | as the mod plan sets up | 0019 | CI job | Runs, validates against the committed schemas (Q5) and uploads coverage under a `mod` flag |
 | M3.5 `herdr-app check mod/` in pre-commit (Q34) | `.pre-commit-config.yaml`, `.github/workflows/ci.yml` (`SKIP`) | 0019 | Local `prek run`; CI log shows it skipped | Runs when `herdr-app` is on `PATH`; CI sets `SKIP` for it, as v1 did for `tsc` |
 | M3.6 CodeQL for JavaScript | `.github/workflows/codeql.yml` | 0022 | Workflow run | `javascript-typescript` analysis passes |

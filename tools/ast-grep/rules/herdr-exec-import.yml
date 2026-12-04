@@ -1,0 +1,27 @@
+id: herdr-exec-import
+language: JavaScript
+severity: error
+message: import exec from "herdr" by its own name only, so every call reads exec(...)
+rule:
+  kind: import_statement
+  has:
+    field: source
+    regex: ^["']herdr["']$
+  any:
+    - has:
+        stopBy: end
+        kind: namespace_import
+    - has:
+        kind: import_clause
+        has:
+          kind: identifier
+    - has:
+        stopBy: end
+        kind: import_specifier
+        all:
+          - has:
+              field: name
+              regex: ^exec$
+          - has:
+              field: alias
+              kind: identifier

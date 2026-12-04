@@ -1,0 +1,14 @@
+id: exec-is-called-directly
+language: JavaScript
+severity: error
+message: exec is used without being called directly as exec(...)
+rule:
+  kind: identifier
+  regex: ^exec$
+  not:
+    any:
+      - inside:
+          kind: call_expression
+          field: function
+      - inside:
+          kind: import_specifier

@@ -1,0 +1,16 @@
+id: shim-script-is-exact
+valid:
+  - |
+    export const SHIM_SCRIPT =
+      'exec "${CROOK_BIN:-${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/shims/crook}" "$@"';
+invalid:
+  - export const OTHER = 1;
+  - |
+    export const SHIM_SCRIPT =
+      'exec "${CROOK_BINARY:-${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/shims/crook}" "$@"';
+  - |
+    // exec "${CROOK_BIN:-${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/shims/crook}" "$@"
+    export const SHIM_SCRIPT = "other";
+  - |
+    export const SHIM_SCRIPT =
+      'exec "${CROOK_BIN:-${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}' + '/shims/crook}" "$@"';

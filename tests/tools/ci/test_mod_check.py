@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import stat
 import subprocess
 from pathlib import Path
 
 import pytest
-
+from ruamel.yaml import YAML
 from toolr.testing import make_context
 
+from tools import ci
+from tools.ci import AST_GREP_CONFIG
 from tools.ci import SHIM
 from tools.ci import check_mod
 from tools.ci import herdr_app_check
@@ -146,57 +149,21 @@ def _append(mod: Path, text: str) -> None:
         handle.write(text)
 
 
-@pytest.mark.parametrize(
-    "line",
-    [
-        'await exec("crook", ["status"]);',
-        "await exec('crook', ['status']);",
-        'await exec("sh", ["-c", "crook status"]);',
-        "await exec(program, args);",
-        'await exec(\n  "crook", []);',
-        'await exec\n("crook", []);',
-        'await exec/**/("crook", []);',
-        'await exec?.("crook", []);',
-        'await exec("sh", ["-c", "x"]);',
-        'const s = "// not a comment"; await exec("crook", []);',
-        'const s = `${await exec("crook", [])}`;',
-        'await exec(`sh`, crookArgv([]));',
-    ],
-)
-def test_an_exec_that_skips_the_shim_fails(mod: Path, line: str) -> None:
-    _append(mod, f"\nasync function bad() {{ {line} }}\n")
-    assert _problems(mod, 'exec must run "sh"')
+# Each rule's own cases are in tools/ast-grep/rule-tests; these check that mod-check runs the rules and reports them.
+def test_the_rules_pass_their_own_tests() -> None:
+    result = subprocess.run(
+        ["ast-grep", "test", "--config", str(AST_GREP_CONFIG), "--skip-snapshot-tests"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
-def test_exec_used_without_a_direct_call_fails(mod: Path) -> None:
-    _append(mod, '\nconst run = exec;\n')
-    assert _problems(mod, "without being called directly")
-
-
-def test_an_aliased_import_of_exec_is_checked(mod: Path) -> None:
-    _append(mod, 'import { exec as ex } from "herdr";\nasync function bad() { await ex("crook", []); }\n')
-    assert _problems(mod, 'exec must run "sh"')
-
-
-@pytest.mark.parametrize("call", ['h.exec("crook", [])', 'h?.exec("crook", [])', 'h\n.exec("crook", [])'])
-def test_a_namespace_import_of_exec_is_checked(mod: Path, call: str) -> None:
-    _append(mod, f'import * as h from "herdr";\nasync function bad() {{ await {call}; }}\n')
-    assert _problems(mod, 'exec must run "sh"')
-
-
-def test_a_namespace_index_is_refused(mod: Path) -> None:
-    _append(mod, 'import * as h from "herdr";\nasync function bad() { await h["exec"]("crook"); }\n')
-    assert _problems(mod, "hides which function")
-
-
-def test_an_aliased_exec_through_the_shim_passes(mod: Path) -> None:
-    _append(mod, 'import { exec as ex } from "herdr";\nasync function good() { await ex("sh", crookArgv([])); }\n')
-    assert not _problems(mod, "exec must run")
-
-
-def test_a_multi_line_exec_through_the_shim_passes(mod: Path) -> None:
-    _append(mod, '\nasync function good() {\n  await exec(\n    "sh",\n    crookArgv(["status"]),\n    {},\n  );\n}\n')
-    assert not _problems(mod, "exec must")
+def test_an_exec_that_skips_the_shim_fails_and_names_the_line(mod: Path) -> None:
+    lines = (mod / "main.js").read_text(encoding="utf-8").count("\n")
+    _append(mod, '\nasync function bad() { await exec("crook", ["status"]); }\n')
+    assert _problems(mod, f'{mod / "main.js"}:{lines + 2}: exec must run "sh"')
 
 
 def test_a_script_in_a_subfolder_is_checked(mod: Path) -> None:
@@ -205,61 +172,9 @@ def test_a_script_in_a_subfolder_is_checked(mod: Path) -> None:
     assert _problems(mod, "x.mjs")
 
 
-def test_an_exec_of_the_link_opener_passes(mod: Path) -> None:
-    # ADR 0029: a link opens with `open` or `xdg-open`, the one exec that is not crook.
-    _append(mod, "\nasync function good(u) {\n  const v = openUrlArgv(p, u);\n  await exec(v[0], v.slice(1), {});\n}\n")
-    assert not _problems(mod, "exec must")
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        "const v = otherArgv(u); await exec(v[0], v.slice(1));",
-        "const v = openUrlArgv(p, u); const w = [u]; await exec(w[0], w.slice(1));",
-        "const v = openUrlArgv(p, u); await exec(v[1], v.slice(1));",
-        "const v = openUrlArgv(p, u); await exec(v[0], [u]);",
-        "let v = openUrlArgv(p, u); v = [u]; await exec(v[0], v.slice(1));",
-        "await exec(v[0], v.slice(1));",
-        "{ const v = openUrlArgv(p, u); } await exec(v[0], v.slice(1));",
-    ],
-)
-def test_an_exec_that_is_not_the_link_opener_fails(mod: Path, body: str) -> None:
-    _append(mod, f"\nasync function bad(u) {{ {body} }}\n")
-    assert _problems(mod, 'exec must run "sh"')
-
-
-def test_an_exec_through_the_shim_passes(mod: Path) -> None:
-    _append(mod, '\nasync function good() { await exec("sh", crookArgv(["status"]), {}); }\n')
-    assert not _problems(mod, "exec must run")
-
-
-def test_a_regex_exec_and_a_comment_are_not_calls(mod: Path) -> None:
-    _append(
-        mod,
-        '\nconst m = /x\'"/.exec("x");\n// exec("crook", [])\nconst n = 1; // exec("crook")\n'
-        '/* exec("crook") */ const t = `exec("crook")`; const q = "exec(\\"crook\\")"; const d = 4 / 2 / 1;\n',
-    )
-    assert not _problems(mod, "exec must run")
-
-
-def test_old_shim_text_in_a_comment_does_not_pass(mod: Path) -> None:
-    lib = mod / "lib.js"
-    text = lib.read_text(encoding="utf-8")
-    lib.write_text(
-        text.replace("SHIM_SCRIPT =", f'// exec {SHIM} "$@"\nexport const SHIM_SCRIPT = "other"; const OLD =', 1), encoding="utf-8"
-    )
-    assert _problems(mod, "SHIM_SCRIPT is not assigned exactly")
-
-
-def test_a_missing_shim_script_fails(mod: Path) -> None:
-    lib = mod / "lib.js"
-    lib.write_text(lib.read_text(encoding="utf-8").replace("SHIM_SCRIPT", "SOMETHING_ELSE"), encoding="utf-8")
-    assert _problems(mod, "SHIM_SCRIPT is not defined")
-
-
-def test_a_missing_lib_fails(mod: Path) -> None:
-    (mod / "lib.js").unlink()
-    assert _problems(mod, "cannot be checked")
+def test_an_aliased_import_of_exec_fails(mod: Path) -> None:
+    _append(mod, 'import { exec as ex } from "herdr";\n')
+    assert _problems(mod, "herdr-exec-import")
 
 
 def test_a_changed_shim_script_fails(mod: Path) -> None:
@@ -268,8 +183,36 @@ def test_a_changed_shim_script_fails(mod: Path) -> None:
     assert _problems(mod, "SHIM_SCRIPT is not assigned exactly")
 
 
+def test_a_missing_shim_script_fails(mod: Path) -> None:
+    lib = mod / "lib.js"
+    lib.write_text(lib.read_text(encoding="utf-8").replace("SHIM_SCRIPT", "SOMETHING_ELSE"), encoding="utf-8")
+    assert _problems(mod, "SHIM_SCRIPT is not assigned exactly")
+
+
+def test_a_missing_lib_fails(mod: Path) -> None:
+    (mod / "lib.js").unlink()
+    assert _problems(mod, "cannot be checked")
+
+
 def test_the_shim_constant_matches_the_script_in_lib() -> None:
     assert f'exec {SHIM} "$@"' in (REPO_ROOT / "mod" / "lib.js").read_text(encoding="utf-8")
+
+
+def test_the_shim_rule_holds_the_shim_constant() -> None:
+    rule = YAML(typ="safe").load((AST_GREP_CONFIG.parent / "rules" / "shim-script-is-exact.yml").read_text(encoding="utf-8"))
+    value = next(r["has"] for r in rule["rule"]["not"]["has"]["all"] if r["has"]["field"] == "value")
+    assert re.fullmatch(value["regex"], f"'exec {SHIM} \"$@\"'")
+    assert not re.fullmatch(value["regex"], f"'exec {SHIM} \"$@\" x'")
+
+
+def test_a_missing_ast_grep_fails(mod: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    assert _problems(mod, "ast-grep is not installed")
+
+
+def test_a_failing_ast_grep_scan_fails(mod: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(ci, "AST_GREP_CONFIG", tmp_path / "missing.yml")
+    assert _problems(mod, "ast-grep scan failed")
 
 
 def _run(command, repo: Path) -> tuple[int, str]:

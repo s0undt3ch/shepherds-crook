@@ -693,3 +693,26 @@ Claude Code that sends OSC 7577. Recheck by searching the binary for `7577` when
 Also seen: a holder killed with SIGKILL leaves its socket in the core's runtime folder, so `teardown.sh` keeps the
 run; the socket was removed by hand. Not checked: what sets `keep` on crook's own terminals (crook's `hc run` passes
 no `--keep`, `src/hc/client.rs:261-276`).
+
+## 33. Can ast-grep replace the mod check's hand-written JavaScript parsing? (2026-12-04)
+
+`toolr ci mod-check` checked the mod's `exec` calls with about 220 lines of Python that tokenised JavaScript by
+hand and guessed a binding's scope by counting braces. Allowing the link opener that ADR 0029 names (`564f14b`)
+needed more of the same. ast-grep 0.51.3 parses with tree-sitter's JavaScript grammar and takes rules
+in YAML, with `ast-grep test` for each rule's valid and invalid cases. mise installs it as a prebuilt binary from
+its GitHub release (aqua backend); it needs no Node.
+
+- **Rules:** four, in `tools/ast-grep/rules`: every `exec` call runs `"sh"` with `crookArgv(...)`, or is
+  `exec(v[0], v.slice(1), …)` inside a block that declares `const v = openUrlArgv(…)`; `exec` is only ever called
+  directly; `exec` is imported from herdr under its own name, and herdr is never imported as a namespace or default;
+  `lib.js` assigns `SHIM_SCRIPT` exactly the shim expression, as one single-quoted string.
+- **Cases:** every case the Python tests had, plus a binding in another function, in a closed block and through
+  `let`, pass `ast-grep test` (4 rules, 46 cases). A regular expression's `.exec`, a call in a comment or a string,
+  and a call inside a template's `${}` are told apart by the parser, not by rules.
+- **Real mod:** `ast-grep scan` finds nothing. A planted `exec("crook", ["stop"])` is reported at its line and
+  column with exit 1. The `files: ["**/lib.js"]` filter also matches a copy of the mod outside the repository, which
+  is how the pytest fixture runs it.
+
+So the tokeniser goes. Two things narrow: aliased and namespace imports of herdr are refused instead of followed
+(the mod has none), and `SHIM_SCRIPT` may no longer be built from strings joined with `+` (it is one string). The
+shim rule holds a regex copy of `SHIM` from `tools/ci.py`; a test keeps the two equal.

@@ -12,16 +12,49 @@ plans in [`docs/plans/`](docs/plans/README.md).
 
 ## Install
 
-No release is published yet, so these steps work from the first release on. crook installs with mise, through its
-packslip backend:
+crook needs [herdr-core](https://herdr.dev) (`hc`), herdr-app and Claude Code on `PATH`, and installs with mise,
+through its packslip backend. Only a pre-release is published so far, and mise lists no versions for it, so name
+the version:
 
 ```sh
-mise use -g packslip:github.com/s0undt3ch/shepherds-crook
+mise use -g packslip:github.com/s0undt3ch/shepherds-crook@0.1.0-rc.1
 crook setup
 ```
 
 `crook setup` installs the herdr-app mod, points crook's `current` link at this version and prints a command to
 trust each root folder in Claude Code once. `crook doctor` checks the install.
+
+### From a clone
+
+To run `main` before it is released, install crook from a clone. You need the clone's tags, because the version
+counts from the latest release tag:
+
+```sh
+git clone https://github.com/s0undt3ch/shepherds-crook
+cd shepherds-crook
+mise trust
+mise install
+mise exec -- toolr project trust
+mise exec -- toolr dev install
+```
+
+Drop the `mise exec --` when mise is active in your shell.
+
+`toolr dev install` builds the release binary, lays it out with the plugin and the mod as a release archive does,
+and installs it as a mise version of the same tool, such as `0.1.0-rc.2.dev91`. Then it runs `crook setup` and
+`crook doctor`. To update, pull and run it again. Running it twice at the same commit replaces that version's
+install, so an edit to a tracked file ships without a commit. A new file under `plugin/` or `mod/` ships only once
+it is `git add`ed, because the install takes the files git tracks.
+
+crook compares versions as semantic versions, so a dev version sorts above the release it counts from, and above
+the next one too: `0.1.0-rc.2.dev91` is newer than `0.1.0-rc.2`. A release's `crook setup` after a dev install
+therefore refuses to replace the newer mod and leaves `current` alone. To go back to a release:
+
+```sh
+mise use -g packslip:github.com/s0undt3ch/shepherds-crook@0.1.0-rc.1
+rm -rf ~/.config/herdr-app/mods/crook ~/.local/share/crook/current
+crook setup
+```
 
 To open the crook dialog from a key, bind the mod in herdr-app's `keys.json`. Pick a key that no program needs:
 

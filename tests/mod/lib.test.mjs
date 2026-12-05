@@ -591,6 +591,14 @@ test("childTerminals keeps trusting terminals() once the flock was seen", () => 
   assert.equal(lib.childState(kid({ terminal: { state: "working" } }), reset), "working");
 });
 
+test("hcLine hides an hc error only while terminals() shows the flock now", () => {
+  assert.equal(lib.hcLine("no core", lib.childTerminals([coordinator], "demo")), null);
+  assert.equal(lib.hcLine("no core", lib.childTerminals([coordinator], "demo", true)), null);
+  assert.equal(lib.hcLine("no core", lib.childTerminals([], "demo", true)), "hc: no core");
+  assert.equal(lib.hcLine("no core", lib.childTerminals([], "demo")), "hc: no core");
+  assert.equal(lib.hcLine(null, lib.childTerminals([], "demo", true)), null);
+});
+
 test("childState falls back to crook status when terminals() never saw the flock", () => {
   const unseen = { seen: false, live: new Map() };
   assert.equal(lib.childState(kid({ terminal: { state: "blocked" } }), unseen), "blocked");

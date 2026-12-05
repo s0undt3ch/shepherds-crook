@@ -7,7 +7,7 @@ context:
 execution:
   max_turns: 25
   timeout_seconds: 240
-  allowed_tools: [Read, Skill]
+  allowed_tools: [Read, Glob, Grep, Skill]
   prompt: |
     You are the coordinator of the crook flock with the slug demo. Its folder is the current working directory and its notes folder is the same. Load the crook-coordinator skill and follow it.
 

@@ -33,8 +33,8 @@ Other rules about commands:
 
 - Read files with the Read tool, and write or change them with the Write and Edit tools. Never use `cat`, `echo`,
   `tee` or a heredoc in Bash for that.
-- Look around with the Glob and Grep tools when you have them. Claude Code often leaves them out on macOS, Linux
-  and WSL. Then use `ls`, `find` and `grep` in Bash: each as its own command, with every pattern in quotes, and
+- Look around with the Glob and Grep tools when you have them. Claude Code leaves them out by default on macOS,
+  Linux and WSL. Then use `ls`, `find` and `grep` in Bash: each as its own command, with every pattern in quotes, and
   never with `-exec`, `-delete` or `-fprint`, which ask the maintainer. A job on a repository needs no reading of
   its code first: the child reads it.
 - Never call `hc` yourself. Talk to a child with `crook send` and look at its screen with `crook read`. They reach

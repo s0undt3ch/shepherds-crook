@@ -68,15 +68,82 @@ class Target(NamedTuple):
     # False keeps a slow-queue runner off pull requests. Pushes to main and releases always build
     # and smoke every target.
     on_prs: bool = True
+    # True for a target built on a macOS runner: a pull request builds it only when `run-macos` says so.
+    macos: bool = False
 
 
 # Q31: Linux (musl) and macOS, each on x86_64 and aarch64.
 TARGETS = (
     Target("x86_64-unknown-linux-musl", "ubuntu-latest"),
     Target("aarch64-unknown-linux-musl", "ubuntu-24.04-arm"),
-    Target("aarch64-apple-darwin", "macos-15"),
-    Target("x86_64-apple-darwin", "macos-15-intel", on_prs=False),
+    Target("aarch64-apple-darwin", "macos-15", macos=True),
+    Target("x86_64-apple-darwin", "macos-15-intel", on_prs=False, macos=True),
 )
+
+
+# A pull request that changes one of these runs the macOS jobs (see `run_macos`). Anything that changes what
+# the Rust build or the Rust tests compile or read, or how CI runs them.
+RUST_FILE_NAMES = frozenset(
+    {"Cargo.toml", "Cargo.lock", "build.rs", "clippy.toml", "mise.toml", "mise.lock", "mise.ci.toml", "mise.ci.lock"}
+)
+RUST_FILE_GLOBS = ("*.rs", "rust-toolchain*")
+RUST_PATH_PREFIXES = (
+    ".cargo/",
+    ".config/nextest.toml",
+    # The tests read the plugin, the mod and the schemas through CARGO_MANIFEST_DIR, and
+    # `src/launch/tests.rs` includes `plugin/evals/_lib/crook-stub.sh`.
+    "plugin/",
+    "mod/",
+    "schema/",
+    "tests/fixtures/",
+    "tests/common/",
+)
+FULL_BUILD_LABEL = "ci:full-build"
+
+
+def _is_rust_path(path: str) -> bool:
+    """True when a change to `path` can change a Rust build or test result."""
+    name = PurePosixPath(path).name
+    return (
+        name in RUST_FILE_NAMES
+        or any(fnmatch.fnmatchcase(name, glob) for glob in RUST_FILE_GLOBS)
+        or any(path.startswith(prefix) for prefix in RUST_PATH_PREFIXES)
+    )
+
+
+@group.command
+def run_macos(ctx: Context) -> None:
+    """Decide whether this run includes the macOS jobs, and set the `run-macos` step output.
+
+    True on every event but a pull request. On a pull request it is true when the pull request carries the
+    `ci:full-build` label, or changes a file that `RUST_FILE_NAMES`, `RUST_FILE_GLOBS` or `RUST_PATH_PREFIXES`
+    names. Reads `GITHUB_EVENT_NAME`, `PR_LABELS` (a JSON array of label names) and `PR_BASE_SHA` and
+    `PR_HEAD_SHA`, which must both be in the clone. The reason goes to stdout.
+    """
+    if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
+        run, reason = True, "not a pull request"
+    elif FULL_BUILD_LABEL in json.loads(os.environ.get("PR_LABELS") or "[]"):
+        run, reason = True, f"the pull request carries the {FULL_BUILD_LABEL} label"
+    else:
+        base, head = os.environ["PR_BASE_SHA"], os.environ["PR_HEAD_SHA"]
+        try:
+            done = ctx.run(
+                "git", "diff", "--name-only", "-z", f"{base}...{head}", capture_output=True, stream_output=False
+            )
+        except CommandError as exc:
+            ctx.error(f"run-macos: cannot list the changed files: {exc}", markup=False)
+            ctx.exit(1)
+        if done.returncode != 0:
+            ctx.error(f"run-macos: git diff failed: {done.stderr.read().strip() or done.returncode}", markup=False)
+            ctx.exit(1)
+        hits = [name for name in done.stdout.read().split("\0") if name and _is_rust_path(name)]
+        run = bool(hits)
+        reason = f"the pull request changes Rust files, for example {hits[0]}" if hits else "no Rust file changed"
+    output = os.environ.get("GITHUB_OUTPUT")
+    if output:
+        with Path(output).open("a", encoding="utf-8") as fh:
+            fh.write(f"run-macos={'true' if run else 'false'}\n")
+    ctx.print(f"run-macos={'true' if run else 'false'}: {reason}", markup=False, highlight=False, emoji=False)
 
 
 @group.command
@@ -84,12 +151,18 @@ def targets(ctx: Context) -> None:
     """Print the build targets as JSON, and set them as the `targets` step output.
 
     The one list the CI and release builds, and their smoke jobs, all read. On a pull request
-    (`GITHUB_EVENT_NAME=pull_request`) it leaves out the targets marked `on_prs=False`. The JSON goes
-    to stdout as one plain line, so it can be piped.
+    (`GITHUB_EVENT_NAME=pull_request`) it leaves out the targets marked `on_prs=False`, and the macOS ones
+    when `RUN_MACOS=false` (the `run-macos` command's answer). The JSON goes to stdout as one plain line, so
+    it can be piped.
     """
     pull_request = os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+    skip_macos = pull_request and os.environ.get("RUN_MACOS") == "false"
     payload = json.dumps(
-        [{"triple": t.triple, "runner": t.runner} for t in TARGETS if t.on_prs or not pull_request],
+        [
+            {"triple": t.triple, "runner": t.runner}
+            for t in TARGETS
+            if not pull_request or (t.on_prs and not (skip_macos and t.macos))
+        ],
         separators=(",", ":"),
     )
     output = os.environ.get("GITHUB_OUTPUT")

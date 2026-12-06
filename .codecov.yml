@@ -41,6 +41,14 @@ coverage:
         if_not_found: success
         if_ci_failed: error
 
+# A pull request without the `ci:full-build` label and without Rust changes skips the macOS job, so it
+# uploads no `macos` report. Carrying the flag forward from the last commit that had one keeps the
+# project and component statuses comparing like with like.
+flag_management:
+  individual_flags:
+    - name: macos
+      carryforward: true
+
 # Per-component ratcheting. Each component gets an independent `auto` project
 # status, so one module can't hide behind gains elsewhere. Paths follow the binary plan's layout.
 component_management:

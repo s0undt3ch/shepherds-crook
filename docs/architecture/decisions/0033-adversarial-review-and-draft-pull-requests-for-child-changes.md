@@ -21,8 +21,8 @@ and [0025](0025-roles-and-child-models.md): a child's repository changes go thro
 a new `crook pr-status` step reads a pull request's head commit and CI state; the coordinator picks the reviewer's
 model.
 
-This ADR builds after 0032 ([pull request 15](https://github.com/s0undt3ch/shepherds-crook/pull/15)), which
-renames the flock's `README.md` to `FLOCK.md`. Below, "the plan file" means that file under either name.
+This ADR builds on [0032](0032-name-the-flock-s-plan-file-flock-md.md), which renamed the flock's plan file from
+`README.md` to `FLOCK.md` (accepted, pull request 15, merged). Below, "the plan file" means that file.
 
 ## Context and problem statement
 
@@ -258,7 +258,7 @@ The build child makes these changes. This ADR does not make them.
   or the maintainer has waived the review or dropped the work.
 - In "Plan with the maintainer", add: ask whether reviews run without asking and whether a repository child pushes;
   note any typed answer and its date in the plan file.
-- Write all of it against "the plan file", and keep its `FLOCK.md` name from 0032.
+- Write all of it against "the plan file", and use the `FLOCK.md` name from 0032.
 
 `plugin/skills/crook-coordinator/resume.md`: add the review state to what a resumed coordinator reads (reviewer,
 round, standing consent to re-confirm, waivers, accepted findings), and how to resume a failed author.
@@ -357,7 +357,7 @@ and the review step, and keep `child-no-push-in-worktree`, which this ADR leaves
 ## More information
 
 - The maintainer's three rules of 2026-12-06 are the source for this ADR.
-- ADR 0032 is taken by [pull request 15](https://github.com/s0undt3ch/shepherds-crook/pull/15), so this is 0033. The
-  index row will conflict with that pull request's row until it merges, and 0033 builds after 0032.
+- ADR 0032 was taken by [pull request 15](https://github.com/s0undt3ch/shepherds-crook/pull/15), so this is 0033.
+  That pull request has merged, and the index conflict is resolved in this branch.
 - Proposed entry for `docs/plans/build-log.md`, left for the maintainer: "ADR 0033 proposed: adversarial review and
   draft pull requests for child changes."

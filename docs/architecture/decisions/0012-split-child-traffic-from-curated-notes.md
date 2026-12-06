@@ -5,9 +5,14 @@ status: accepted
 date: 2026-11-26
 decision-makers:
 - maintainer
+links:
+- target: 32
+  kind: amendedby
 ---
 
 # Keep child traffic out of the notes root
+
+Amended by [0032](0032-name-the-flock-s-plan-file-flock-md.md): the flock's plan file is `FLOCK.md`, not `README.md`.
 
 ## Context and problem statement
 

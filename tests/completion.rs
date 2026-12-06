@@ -2,6 +2,8 @@
 #![allow(clippy::expect_used)]
 #![cfg(unix)]
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -55,6 +57,7 @@ impl Rig {
             .env("XDG_DATA_HOME", self.path().join("data"))
             .env("XDG_CONFIG_HOME", self.path().join("config"))
             .env("XDG_STATE_HOME", self.path().join("state"));
+        common::forward_profile(&mut cmd);
         cmd
     }
 

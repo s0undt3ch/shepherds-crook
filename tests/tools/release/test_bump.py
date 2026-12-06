@@ -219,6 +219,26 @@ def test_bump_passes_cargo_failure_through_and_leaves_plugin_json_alone(
     assert plugin_json.read_text(encoding="utf-8") == before
 
 
+def test_bump_stops_when_cargo_update_fails_and_leaves_plugin_json_alone(
+    tmp_path: Path, plugin_json: Path, cargo_toml: Path
+) -> None:
+    before = plugin_json.read_text(encoding="utf-8")
+    calls: Calls = []
+
+    def run(cmdline: tuple[str, ...], **_: Any) -> CommandResult[str] | CommandResult[bytes]:
+        calls.append(cmdline)
+        return make_command_result(args=list(cmdline), returncode=4 if cmdline[:2] == ("cargo", "update") else 0)
+
+    ctx = make_context(tmp_path, run=run)
+    with pytest.raises(SystemExit) as exc:
+        bump(ctx, "0.2.0", manifest=ResolvedPath(cargo_toml), plugin_manifest=ResolvedPath(plugin_json))
+    assert exc.value.code == 4
+    assert "cargo update failed" in ctx.stderr
+    assert [c[:2] for c in calls] == [("cargo", "fetch"), ("cargo", "update")]
+    assert _version_of(cargo_toml.parent) == "0.2.0"
+    assert plugin_json.read_text(encoding="utf-8") == before
+
+
 def test_bump_refuses_before_any_write_when_plugin_json_is_missing(
     tmp_path: Path, cargo_toml: Path
 ) -> None:

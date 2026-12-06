@@ -75,3 +75,14 @@ def test_a_folder_that_is_not_a_repo_fails(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as exc:
         changelog_range(ctx, repo=ResolvedPath(tmp_path / "nope"))
     assert exc.value.code == 1
+
+
+def test_git_that_cannot_start_is_reported_and_fails(tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    empty = tmp_path / "empty-bin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    ctx = make_context(tmp_path)
+    with pytest.raises(SystemExit) as exc:
+        changelog_range(ctx, repo=ResolvedPath(repo))
+    assert exc.value.code == 1
+    assert "git tag could not run" in ctx.stderr

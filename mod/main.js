@@ -23,10 +23,12 @@ import {
   standsLine,
   openUrlArgv,
   flockForSpace,
+  spaceFolder,
   spaceSlug,
   windowStatusArgs,
   windowFlock,
   childTerminals,
+  hcLine,
   flockTree,
   briefLines,
   stateColour,
@@ -120,9 +122,7 @@ export default class Flocks extends View {
     const at = focused();
     this.spaceId = at?.space ?? null;
     const space = spaces().find((s) => s.id === this.spaceId);
-    // The space's own folder, not the terminal's cwd, which may have moved to another repository. A remote space's
-    // folder is on another machine, so it offers none.
-    this.spaceFolder = space ? (space.machine ? null : space.folder || at?.cwd || null) : at?.cwd || null;
+    this.spaceFolder = spaceFolder(space, at);
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.refresh(cx);
@@ -931,6 +931,7 @@ export default class Flocks extends View {
     const live = childTerminals(terminals(), f.slug, this.wSeen);
     this.wSeen = live.seen;
     const rows = flockTree(f, live);
+    const hc = hcLine(this.wHcError, live);
     const childRow = (c, i) =>
       h_flex().id(`crook-win-child-${i}`).pl(14).gap(8).items_center()
         .child(div().flex_1().min_w(0).truncate().child([c.name, c.model, c.branch].filter(Boolean).join(" · ")))
@@ -972,7 +973,7 @@ export default class Flocks extends View {
           .when(Boolean(f.where_it_stands), (el) => el.child(section("Where it stands", v_flex().children([...stands.lines.map((l) => div().min_h(16).child(l)), ...(stands.more ? [div().text_color(t.dim).child("…")] : [])]))))
           .when(empty, (el) => el.child(div().text_color(t.dim).child("No brief yet. Edit it in the Flocks dialog.")))
           .when(f.links.length > 0, (el) => el.child(section("Links", v_flex().children(f.links.map(link)))))
-          .when(Boolean(this.wHcError) && !live.seen, (el) => el.child(div().text_color(t.blocked).child(`hc: ${this.wHcError}`)))
+          .when(Boolean(hc), (el) => el.child(div().text_color(t.blocked).child(hc)))
           .when(rows.length > 0, (el) => el.child(section("Repositories and children", v_flex().gap(4).children(rows.map(treeRow)))))
           .when(rows.length === 0, (el) => el.child(div().text_color(t.dim).child("No repositories or children yet."))),
       )

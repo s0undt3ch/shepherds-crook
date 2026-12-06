@@ -49,6 +49,7 @@ that decisions cite lives in [`research/`](research/).
 | [0029](decisions/0029-each-flock-s-brief-links-and-repositories.md) | Each flock's brief, links and repositories | Accepted |
 | [0030](decisions/0030-the-flock-window-shows-each-repository-and-the-children-working-in-it.md) | The Flock window shows each repository and the children working in it | Accepted |
 | [0031](decisions/0031-the-flock-window-shows-each-child-s-branch-and-every-state-a-child-can-be-in.md) | The Flock window shows each child's branch and every state a child can be in | Accepted |
+| [0032](decisions/0032-name-the-flock-s-plan-file-flock-md.md) | Name the flock's plan file FLOCK.md | Accepted |
 | [0033](decisions/0033-adversarial-review-and-draft-pull-requests-for-child-changes.md) | Adversarial review and draft pull requests for child changes | Proposed |
 
 ## Open questions

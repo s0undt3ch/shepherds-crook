@@ -10,6 +10,8 @@ import pytest
 from toolr.testing import make_command_result
 from toolr.testing import make_context
 
+from toolr.utils.command import CommandError
+
 from tools.ci import _is_rust_path
 from tools.ci import run_macos
 from tools.ci import targets
@@ -167,6 +169,21 @@ def test_run_macos_fails_when_git_diff_fails(tmp_path: Path, monkeypatch: pytest
     monkeypatch.setenv("PR_BASE_SHA", "b")
     monkeypatch.setenv("PR_HEAD_SHA", "h")
     ctx = make_context(tmp_path, run=_git_stub([], returncode=128))
+    with pytest.raises(SystemExit) as exc:
+        run_macos(ctx)
+    assert exc.value.code == 1
+
+
+def test_run_macos_fails_when_git_cannot_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("PR_LABELS", "[]")
+    monkeypatch.setenv("PR_BASE_SHA", "b")
+    monkeypatch.setenv("PR_HEAD_SHA", "h")
+
+    def run(cmdline: tuple[str, ...], **_kwargs: object) -> None:
+        raise CommandError(make_command_result(args=list(cmdline), stderr="no git", returncode=127))
+
+    ctx = make_context(tmp_path, run=run)
     with pytest.raises(SystemExit) as exc:
         run_macos(ctx)
     assert exc.value.code == 1

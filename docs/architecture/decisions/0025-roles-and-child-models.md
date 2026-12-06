@@ -12,7 +12,8 @@ links:
 
 # Two roles; the coordinator picks each child's model
 
-Amended by [0033](0033-adversarial-review-and-draft-pull-requests-for-child-changes.md): the coordinator also picks the model of a reviewer child, and asks before spawning one.
+Amended by [0033](0033-adversarial-review-and-draft-pull-requests-for-child-changes.md): the coordinator also picks the model of a reviewer
+child by the same cheapest-first rule (never Haiku), and asks before spawning one.
 
 ## Context and problem statement
 

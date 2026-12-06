@@ -22,9 +22,14 @@ links:
   kind: amendedby
 - target: 29
   kind: amendedby
+- target: 33
+  kind: amendedby
 ---
 
 # Mechanical steps run through `crook` subcommands
+
+Amended by [0033](0033-adversarial-review-and-draft-pull-requests-for-child-changes.md): a new `crook pr-status`
+subcommand reads a pull request's head commit and CI state, so the coordinator makes no raw `gh` call.
 
 Amended by [0029](0029-each-flock-s-brief-links-and-repositories.md): a new `crook edit` command, and `--what`, `--why`, `--link` and `--repo` on `crook new`.
 

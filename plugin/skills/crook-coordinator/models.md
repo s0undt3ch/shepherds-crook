@@ -14,7 +14,7 @@ How crook treats the choice:
 - Without `--model`, `spawn` uses `default_child_model` from the config file, and `sonnet` when that is unset.
   Do not rely on that. Choose.
 - The roster records the model the child actually runs on. A resume keeps it, even if the config changes later.
-- Write the model and your reason in the README's children table.
+- Write the model and your reason in `FLOCK.md`'s children table.
 
 ## When a child's model was not enough
 

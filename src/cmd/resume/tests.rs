@@ -415,3 +415,35 @@ fn a_restored_shell_under_a_children_name_is_ended_and_the_child_resumed() {
     assert!(calls.contains(&Call::Kill(shell)));
     assert_eq!(runs_since(&w.hc, before).len(), 1);
 }
+
+/// ADR 0032: only `crook open` migrates the plan file.
+#[test]
+fn spawn_resume_and_status_leave_an_old_readme_alone() {
+    let w = world(&[]);
+    let readme = w.flock.folder.join("README.md");
+    std::fs::write(&readme, "the plan").expect("write");
+    write_brief(&w.flock, "late");
+    let brief = w.flock.briefs_dir().join("late.md").display().to_string();
+    spawn::run(
+        &w.fx.ctx(),
+        &w.hc,
+        &mut Buffers::default().io(),
+        &spawn::Args {
+            role: "child",
+            child: "late",
+            brief: &brief,
+            repo: None,
+            model: None,
+            flock: None,
+        },
+    )
+    .expect("spawns");
+    w.hc.kill("demo.late").expect("kill");
+    resume(&w, &mut Buffers::default(), None, None).expect("resumes");
+    let mut bufs = Buffers::default();
+    crate::cmd::status::run(&w.fx.ctx(), &w.hc, &mut bufs.io(), Some("demo"), true)
+        .expect("status");
+    assert_eq!(std::fs::read_to_string(&readme).expect("read"), "the plan");
+    assert!(!w.flock.folder.join("FLOCK.md").exists());
+    assert_eq!(bufs.err.text(), "");
+}

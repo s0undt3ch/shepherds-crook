@@ -125,7 +125,7 @@ fn with_notes_root_the_notes_folder_is_made_and_left_empty() {
     assert_eq!(flock.notes_folder(&config), folder);
     assert!(folder.is_dir());
     assert_eq!(std::fs::read_dir(&folder).expect("lists").count(), 0);
-    assert!(!flock.folder.join("README.md").exists());
+    assert!(!flock.folder.join("FLOCK.md").exists());
 }
 
 #[test]

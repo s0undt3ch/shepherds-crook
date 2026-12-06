@@ -8,7 +8,7 @@ your context: which children it resumed, and which results are undelivered.
 1. Do not run `crook resume` again for all children. Never spawn a child that is already in the roster.
 2. Rebuild your picture from three sources:
    - the `crook:` lines in your context (What, Why, Where it stands, links, repositories);
-   - the flock's `README.md`;
+   - the flock's `FLOCK.md`; if there is none, create it from the other sources;
    - `crook status <slug> --json`;
    - each active child's result checklist.
 3. Tell the maintainer, briefly: which children were resumed, which are done, which are waiting.
@@ -24,4 +24,4 @@ your context: which children it resumed, and which results are undelivered.
 ## After `/clear` or compaction
 
 Your skill text may be gone from the conversation. Invoke `crook-coordinator` again, then follow the steps above.
-The files are the memory, so the README and `crook status` carry the state.
+The files are the memory, so `FLOCK.md` and `crook status` carry the state.

@@ -238,7 +238,7 @@ pub fn remove_worktree(
         return Ok(Removal::Kept(reasons));
     }
     let path_arg = worktree.path.to_string_lossy();
-    let git = Guarded::new(runner, repo)?;
+    let git = Guarded::over(runner, &[repo, &worktree.path])?;
     let out = git.run(repo, &["worktree", "remove", &path_arg])?;
     if out.is_success() {
         Ok(Removal::Removed)

@@ -1126,6 +1126,47 @@ fn a_filter_clean_command_does_not_run_during_status() {
 }
 
 #[test]
+fn a_filter_only_the_worktree_defines_does_not_run_during_git_worktree_remove() {
+    for via in ["config.worktree", "includeIf onbranch"] {
+        let repo = Repo::new();
+        let scripts = tempfile::tempdir().expect("tempdir");
+        let (script, flag) = tripwire(scripts.path(), "filter");
+        let s = script.to_str().expect("utf8");
+        commit(&repo.root, ".gitattributes", "*.txt filter=evil\n");
+        let included = scripts.path().join("inc.cfg");
+        std::fs::write(&included, format!("[filter \"evil\"]\n\tclean = {s}\n")).expect("write");
+        if via == "config.worktree" {
+            raw(&repo.root, &["config", "extensions.worktreeConfig", "true"]);
+        } else {
+            let inc = included.to_str().expect("utf8");
+            raw(
+                &repo.root,
+                &["config", "includeIf.onbranch:crook/**.path", inc],
+            );
+        }
+        let wt = repo.add("fix");
+        if via == "config.worktree" {
+            raw(&wt.path, &["config", "--worktree", "filter.evil.clean", s]);
+        }
+        // Same content as committed, so only the stat differs and git runs the filter to compare.
+        std::fs::write(wt.path.join("a.txt"), "one\n").expect("write");
+        raw(&wt.path, &["status", "--porcelain"]);
+        assert!(
+            flag.exists(),
+            "{via}: plain git should run the filter in the worktree"
+        );
+        std::fs::remove_file(&flag).expect("rm");
+        std::fs::write(wt.path.join("a.txt"), "one\n").expect("write");
+        assert_eq!(
+            remove_worktree(&RealRunner, &repo.root, &wt).expect("runs"),
+            Removal::Removed,
+            "{via}"
+        );
+        assert!(!flag.exists(), "{via}: git worktree remove ran the filter");
+    }
+}
+
+#[test]
 fn other_commands_that_config_names_do_not_run() {
     let v = Vendor::new();
     let scripts = tempfile::tempdir().expect("tempdir");

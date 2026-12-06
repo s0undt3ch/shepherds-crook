@@ -13,8 +13,9 @@ use crate::run::{Cmd, Output, Runner};
 /// A child can set `core.fsmonitor`, or a `filter.<name>.clean` that a `.gitattributes` or
 /// `.git/info/attributes` entry selects, and git then runs that command as the maintainer. Git has no
 /// switch for the class, so every call carries `-c core.fsmonitor=false` and an empty override for each
-/// filter command the repository's own config names. `--no-optional-locks` keeps `status` from
-/// rewriting the index, which would run the `post-index-change` hook.
+/// filter command that the config of the folders involved names (not a submodule's own config).
+/// `--no-optional-locks` keeps `status` from rewriting the index, which would run the
+/// `post-index-change` hook.
 pub struct Guarded<'a> {
     runner: &'a dyn Runner,
     prefix: Vec<String>,
@@ -26,21 +27,31 @@ const FILTER_COMMANDS: [&str; 3] = ["clean", "smudge", "process"];
 impl<'a> Guarded<'a> {
     /// Reads the filters the repository at `cwd` defines, so each can be switched off by name.
     pub fn new(runner: &'a dyn Runner, cwd: &Path) -> Result<Self, Error> {
-        let mut args: Vec<&str> = FSMONITOR_OFF.to_vec();
-        args.extend(["config", "--list", "-z"]);
-        let out = runner.run(Cmd::new("git").args(args.iter().copied()).cwd(cwd), TIMEOUT)?;
-        if !out.is_success() {
-            return Err(git_error(&args, out.stderr.trim()));
+        Self::over(runner, &[cwd])
+    }
+
+    /// The union of the filters that each folder's repository config defines. A command run in one
+    /// folder can start git in another (`git worktree remove` runs `status` in the worktree), whose
+    /// per-worktree config and `includeIf` blocks can differ.
+    pub fn over(runner: &'a dyn Runner, folders: &[&Path]) -> Result<Self, Error> {
+        let mut filters = BTreeSet::new();
+        for cwd in folders {
+            let mut args: Vec<&str> = FSMONITOR_OFF.to_vec();
+            args.extend(["config", "--list", "-z"]);
+            let out = runner.run(Cmd::new("git").args(args.iter().copied()).cwd(cwd), TIMEOUT)?;
+            if !out.is_success() {
+                return Err(git_error(&args, out.stderr.trim()));
+            }
+            filters.extend(
+                out.stdout
+                    .split('\0')
+                    .filter_map(|record| record.split('\n').next())
+                    .filter_map(|key| key.strip_prefix("filter."))
+                    .filter_map(|rest| rest.rsplit_once('.'))
+                    .filter(|(_, var)| FILTER_COMMANDS.contains(&var.to_ascii_lowercase().as_str()))
+                    .map(|(name, var)| format!("filter.{name}.{}=", var.to_ascii_lowercase())),
+            );
         }
-        let filters: BTreeSet<String> = out
-            .stdout
-            .split('\0')
-            .filter_map(|record| record.split('\n').next())
-            .filter_map(|key| key.strip_prefix("filter."))
-            .filter_map(|rest| rest.rsplit_once('.'))
-            .filter(|(_, var)| FILTER_COMMANDS.contains(&var.to_ascii_lowercase().as_str()))
-            .map(|(name, var)| format!("filter.{name}.{}=", var.to_ascii_lowercase()))
-            .collect();
         let mut prefix: Vec<String> = FSMONITOR_OFF.iter().map(|a| (*a).to_string()).collect();
         for off in filters {
             prefix.push("-c".to_string());

@@ -49,6 +49,7 @@ that decisions cite lives in [`research/`](research/).
 | [0029](decisions/0029-each-flock-s-brief-links-and-repositories.md) | Each flock's brief, links and repositories | Accepted |
 | [0030](decisions/0030-the-flock-window-shows-each-repository-and-the-children-working-in-it.md) | The Flock window shows each repository and the children working in it | Accepted |
 | [0031](decisions/0031-the-flock-window-shows-each-child-s-branch-and-every-state-a-child-can-be-in.md) | The Flock window shows each child's branch and every state a child can be in | Accepted |
+| [0034](decisions/0034-a-worktree-s-ignored-files-do-not-keep-it.md) | A worktree's ignored files do not keep it | Accepted |
 
 ## Open questions
 

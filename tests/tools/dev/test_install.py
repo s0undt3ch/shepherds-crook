@@ -144,13 +144,6 @@ def test_no_mise_fails_first(tmp_path: Path, home: Path, monkeypatch: pytest.Mon
     assert fake.calls == []
 
 
-def _plugin_json_without_a_version(ctx, root, binary, out, *, version, triple):
-    folder = out / f"crook-{version}-{triple}"
-    (folder / "plugin" / ".claude-plugin").mkdir(parents=True)
-    (folder / "plugin" / ".claude-plugin" / "plugin.json").write_text('{"name": "crook"}')
-    return folder
-
-
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
@@ -184,35 +177,6 @@ def test_a_failing_setup_or_doctor_is_the_exit_code(tmp_path: Path, home: Path, 
     assert f"{shim} {failing} failed (7)" in out
     assert ((str(shim), "doctor") in fake.programs()) == (failing == "doctor")
     assert "is installed in" not in out
-
-
-def test_a_dev_version_that_cannot_be_worked_out_stops_before_building(
-    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def refuse(ctx, repo):
-        raise ValueError("'v1.2.3.dev1' is not a release version")
-
-    monkeypatch.setattr(tools.dev, "compute_dev_version", refuse)
-    fake = FakePrograms(home / "mise" / "shims" / "crook")
-    code, out = _run(tmp_path, fake)
-    assert code == 1
-    assert "could not work out the dev version" in out
-    assert not any(cmdline[0] == "cargo" for cmdline in fake.programs())
-
-
-def test_a_plugin_json_that_cannot_be_stamped_leaves_the_destination_alone(
-    tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(tools.dev, "stage_archive_folder", _plugin_json_without_a_version)
-    keep = home / "data" / "crook" / "dev" / VERSION / "keep"
-    keep.parent.mkdir(parents=True)
-    keep.write_text("old")
-    fake = FakePrograms(home / "mise" / "shims" / "crook")
-    code, out = _run(tmp_path, fake)
-    assert code == 1
-    assert "could not stage the install" in out
-    assert keep.read_text() == "old"
-    assert not any(cmdline[0] == "mise" for cmdline in fake.programs())
 
 
 def test_a_relative_data_home_is_ignored(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:

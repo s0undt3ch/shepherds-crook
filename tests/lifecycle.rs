@@ -602,3 +602,130 @@ fn close_kills_the_child_then_the_coordinator_and_later_closes_only_retry_the_wo
     );
     assert!(!repo.join(".worktrees/demo-auth").exists());
 }
+
+#[test]
+fn status_json_lists_the_flock_with_its_coordinator_and_children() {
+    let s = Sandbox::new();
+    s.new_flock();
+    s.know_terminal("t1", "demo", &json!({"crook.flock": "demo"}));
+    let brief = s.write_brief("auth");
+    let out = s.crook(&["spawn", "child", "auth", &brief], Some("t1"));
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    s.set_live(&json!([
+        {"address": "t1", "name": "demo", "state": "live", "status": null,
+         "agent": "claude", "cwd": "/x", "parent": null, "turn": 0},
+        {"address": "t2", "name": "demo.auth", "state": "live", "status": "idle",
+         "agent": "claude", "cwd": "/x", "parent": "t1", "turn": 0}
+    ]));
+
+    let by_slug = s.crook(&["status", "demo", "--json"], Some("t1"));
+    assert!(by_slug.status.success(), "{}", text(&by_slug.stderr));
+    let doc: Value = serde_json::from_slice(&by_slug.stdout).expect("json");
+    assert_eq!(doc["version"], json!(1));
+    assert!(doc.get("hc_error").is_none(), "{doc}");
+    assert_eq!(doc["flocks"].as_array().map(Vec::len), Some(1));
+    assert_eq!(doc["flocks"][0]["slug"], "demo");
+    let flock = &doc["flocks"][0];
+    assert_eq!(flock["coordinator"]["terminal"]["id"], "t1");
+    assert_eq!(flock["children"][0]["name"], "auth");
+    assert_eq!(flock["children"][0]["terminal"]["id"], "t2");
+    assert_eq!(flock["children"][0]["terminal"]["state"], "idle");
+
+    // `--flock` names the same flock as the positional slug.
+    let by_flag = s.crook(&["status", "--flock", "demo", "--json"], Some("t1"));
+    assert!(by_flag.status.success(), "{}", text(&by_flag.stderr));
+    let again: Value = serde_json::from_slice(&by_flag.stdout).expect("json");
+    assert_eq!(again["flocks"], doc["flocks"]);
+}
+
+#[test]
+fn status_without_json_prints_a_table_naming_each_flock() {
+    let s = Sandbox::new();
+    s.new_flock();
+    let out = s.crook(&["status"], None);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(text(&out.stdout).contains("demo"), "{}", text(&out.stdout));
+}
+
+#[test]
+fn status_of_an_unknown_flock_fails_and_names_the_known_ones() {
+    let s = Sandbox::new();
+    s.new_flock();
+    let out = s.crook(&["status", "nope"], None);
+    assert!(!out.status.success());
+    assert!(text(&out.stderr).contains("demo"), "{}", text(&out.stderr));
+}
+
+#[test]
+fn edit_changes_the_flock_details_links_and_repos_on_disk() {
+    let s = Sandbox::new();
+    let folder = s.new_flock();
+    let repo = repo(&s);
+    let out = s.crook(
+        &[
+            "edit",
+            "demo",
+            "--what",
+            "a brand new purpose",
+            "--add-link",
+            "Docs",
+            "https://example.test/docs",
+            "--add-repo",
+            repo.to_str().expect("utf8"),
+        ],
+        None,
+    );
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let roster = s.roster();
+    let text_on_disk = std::fs::read_dir(&folder)
+        .expect("flock folder")
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .map(|e| std::fs::read_to_string(e.path()).unwrap_or_default())
+        .collect::<String>();
+    assert!(
+        text_on_disk.contains("a brand new purpose"),
+        "{text_on_disk}"
+    );
+    assert!(
+        text_on_disk.contains("https://example.test/docs"),
+        "{text_on_disk}"
+    );
+    assert!(
+        text_on_disk.contains(repo.to_str().expect("utf8")),
+        "{text_on_disk} {roster}"
+    );
+    common::assert_roster_file_valid(&folder);
+
+    let out = s.crook(
+        &["edit", "demo", "--remove-link", "https://example.test/docs"],
+        None,
+    );
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let after = std::fs::read_dir(&folder)
+        .expect("flock folder")
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .map(|e| std::fs::read_to_string(e.path()).unwrap_or_default())
+        .collect::<String>();
+    assert!(!after.contains("https://example.test/docs"), "{after}");
+    assert!(after.contains("a brand new purpose"), "{after}");
+}
+
+#[test]
+fn edit_with_nothing_to_change_fails_and_writes_nothing() {
+    let s = Sandbox::new();
+    let folder = s.new_flock();
+    let before = std::fs::read_to_string(folder.join("roster.json")).expect("roster");
+    let out = s.crook(&["edit", "demo"], None);
+    assert!(!out.status.success());
+    assert!(
+        text(&out.stderr).contains("nothing to change"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.join("roster.json")).expect("roster"),
+        before
+    );
+}

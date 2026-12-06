@@ -187,3 +187,11 @@ def test_run_macos_fails_when_git_cannot_run(tmp_path: Path, monkeypatch: pytest
     with pytest.raises(SystemExit) as exc:
         run_macos(ctx)
     assert exc.value.code == 1
+
+
+def test_run_macos_without_github_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    ctx = make_context(tmp_path)
+    run_macos(ctx)
+    assert ctx.stdout.startswith("run-macos=true: ")

@@ -121,5 +121,6 @@ comment:
   behavior: default
   # Post even when there's no coverage delta: one permanent surface for the numbers.
   require_changes: false
-  # One Rust report per OS (2), the tools and the mod.
-  after_n_builds: 4
+  # The Linux Rust report, the tools and the mod: the uploads every run makes. The macOS report is the
+  # fourth only when macOS runs, and `codecov-notify` sends the notifications once every upload is in.
+  after_n_builds: 3

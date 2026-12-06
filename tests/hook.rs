@@ -4,6 +4,8 @@
 #![allow(clippy::expect_used)]
 #![cfg(unix)]
 
+mod common;
+
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
@@ -93,6 +95,7 @@ impl Sandbox {
         for (k, v) in extra {
             cmd.env(k, v);
         }
+        common::forward_profile(&mut cmd);
         let mut child = cmd.spawn().expect("crook starts");
         child
             .stdin

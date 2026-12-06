@@ -8,12 +8,15 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from packaging.version import Version
 from toolr.testing import make_context
 from toolr.types import ResolvedPath
 
 from tools.release import PLUGIN_MANIFEST
 from tools.release import TODAY_VERSION
 from tools.release import bump
+from tools.release import _cargo_version
+from tools.release import _parse_release_version
 from tools.release import compute_dev_version
 
 GIT = ("git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false")
@@ -77,6 +80,44 @@ def test_a_tag_that_is_not_a_release_fails(repo: Path) -> None:
     _git(repo, "tag", "v1.2.3.dev1")
     with pytest.raises(ValueError, match="not a release version"):
         compute_dev_version(make_context(repo), repo)
+
+
+def test_a_tag_that_is_not_a_version_at_all_fails(repo: Path) -> None:
+    _commits(repo, 1)
+    _git(repo, "tag", "v1.2.3-foo")
+    with pytest.raises(ValueError, match="'v1.2.3-foo' is not a valid version"):
+        compute_dev_version(make_context(repo), repo)
+
+
+def test_a_version_with_no_leading_digit_is_refused() -> None:
+    with pytest.raises(ValueError, match="is not a valid version"):
+        _parse_release_version("vv1.2.3")
+
+
+@pytest.mark.parametrize(
+    ("raw", "cargo"),
+    [("1.2.3", "1.2.3"), ("1.0.0rc1", "1.0.0-rc.1"), ("1.0.0a2.dev3", "1.0.0-alpha.2.dev3"), ("1.2.3+gabc", "1.2.3+gabc")],
+)
+def test_the_cargo_form_of_a_version(raw: str, cargo: str) -> None:
+    assert _cargo_version(Version(raw)) == cargo
+
+
+def test_git_that_cannot_start_is_an_oserror(repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    empty = tmp_path / "empty-bin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    with pytest.raises(OSError, match="git describe .* could not run"):
+        compute_dev_version(make_context(repo), repo)
+
+
+def test_bump_with_no_version_stops_when_the_tag_is_not_a_version(repo: Path, tmp_path: Path) -> None:
+    _commits(repo, 1)
+    _git(repo, "tag", "v1.2.3-foo")
+    ctx = make_context(repo)
+    with pytest.raises(SystemExit) as exc:
+        bump(ctx, manifest=ResolvedPath(repo / "Cargo.toml"), plugin_manifest=ResolvedPath(tmp_path / "plugin.json"))
+    assert exc.value.code == 1
+    assert "is not a valid version" in ctx.stderr
 
 
 @pytest.mark.skipif(shutil.which("cargo") is None, reason="cargo is not installed")

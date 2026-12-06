@@ -83,6 +83,14 @@ export function flockForSpace(spaceId, flocks) {
   return (flocks ?? []).find((f) => f.state === "active" && (f.space === spaceId || `crook-${f.slug}` === spaceId)) ?? null;
 }
 
+// The folder "This space" offers. The focused terminal's live folder comes first, as herdr's own `folder_for` does
+// (herdr-app src/window.rs:2845): `space.folder` is only where the space was made, so a space made while another was
+// focused keeps that space's folder for good. A remote space's folder is on another machine, so it offers none.
+export function spaceFolder(space, at) {
+  if (space?.machine) return null;
+  return at?.cwd || space?.folder || null;
+}
+
 // The first non-blank line of Where it stands, for the list row.
 export const standsLine = (flock) => firstLine(flock?.where_it_stands);
 
@@ -300,22 +308,28 @@ const urgency = (word) => {
 
 // What herdr's `terminals()` says about one flock's children. `seen`: any terminal carries this flock's label, or an earlier call (`wasSeen`)
 // saw one: a killed terminal leaves `terminals()` entirely, and then the last `crook status` word is stale.
+// `present`: a terminal carries the label in this call.
 // `live`: child name to status word, for live agent terminals; the most urgent word wins when two share a name.
 export function childTerminals(terminals, slug, wasSeen = false) {
-  let seen = wasSeen;
+  let present = false;
   const live = new Map();
   for (const t of terminals ?? []) {
     const labels = t?.labels;
     if (labels === null || typeof labels !== "object" || Array.isArray(labels)) continue;
     if (labels["crook.flock"] !== slug) continue;
-    seen = true;
+    present = true;
     const name = labels["crook.child"];
     if (t.state !== "live" || t.program?.agent !== true || typeof name !== "string" || name === "") continue;
     const word = typeof t.status === "string" && t.status !== "" ? t.status : "working";
     const was = live.get(name);
     if (was === undefined || urgency(word) < urgency(was)) live.set(name, word);
   }
-  return { seen, live };
+  return { seen: wasSeen || present, present, live };
+}
+
+// The Flock window's `hc:` line, or null.
+export function hcLine(hcError, terminals) {
+  return hcError && !terminals.present ? `hc: ${hcError}` : null;
 }
 
 // One word per child (ADR 0030): the roster, then the live agent terminal, then the word's own meaning.

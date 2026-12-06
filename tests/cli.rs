@@ -1,6 +1,8 @@
 //! The `crook` binary's command line: what it lists, what it parses and what it prints for each command.
 #![allow(clippy::expect_used)]
 
+mod common;
+
 use std::process::{Command, Output};
 
 /// A scratch home for one test: nothing is inherited and every folder crook reads or writes is under
@@ -23,8 +25,8 @@ impl Scratch {
 
     fn crook(&self, args: &[&str]) -> Output {
         let root = self.root();
-        Command::new(env!("CARGO_BIN_EXE_crook"))
-            .args(args)
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_crook"));
+        cmd.args(args)
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", root.join("home"))
@@ -32,9 +34,9 @@ impl Scratch {
             .env("XDG_DATA_HOME", root.join("data"))
             .env("XDG_STATE_HOME", root.join("state"))
             .env("XDG_CACHE_HOME", root.join("cache"))
-            .env("HERDR_APP_HOME", root.join("app"))
-            .output()
-            .expect("crook starts")
+            .env("HERDR_APP_HOME", root.join("app"));
+        common::forward_profile(&mut cmd);
+        cmd.output().expect("crook starts")
     }
 }
 

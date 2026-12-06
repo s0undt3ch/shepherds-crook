@@ -428,6 +428,16 @@ test("flockForSpace skips closed flocks", () => {
   assert.equal(lib.flockForSpace("crook-a", [flock("a", { state: "done" }), flock("a")])?.state, "active");
 });
 
+test("spaceFolder offers the focused terminal's folder, not the folder the space was made in", () => {
+  const dotfiles = { id: "sp2", folder: "/home/me/projects/me/obsidiary", machine: null };
+  const at = { space: "sp2", cwd: "/home/me/projects/me/dotfiles" };
+  assert.equal(lib.spaceFolder(dotfiles, at), "/home/me/projects/me/dotfiles");
+  assert.equal(lib.spaceFolder(dotfiles, { space: "sp2", cwd: null }), "/home/me/projects/me/obsidiary");
+  assert.equal(lib.spaceFolder(undefined, at), "/home/me/projects/me/dotfiles");
+  assert.equal(lib.spaceFolder({ ...dotfiles, machine: "box" }, at), null);
+  assert.equal(lib.spaceFolder(undefined, null), null);
+});
+
 test("linkLabel names a GitHub pull request or issue repo#number", () => {
   assert.equal(lib.linkLabel("https://github.com/herdrdev/herdr-app/pull/247"), "herdr-app#247");
   assert.equal(lib.linkLabel("https://github.com/herdrdev/herdr-app/issues/9/"), "herdr-app#9");
@@ -589,6 +599,14 @@ test("childTerminals keeps trusting terminals() once the flock was seen", () => 
   const reset = lib.childTerminals([], "demo", false);
   assert.equal(reset.seen, false);
   assert.equal(lib.childState(kid({ terminal: { state: "working" } }), reset), "working");
+});
+
+test("hcLine hides an hc error only while terminals() shows the flock now", () => {
+  assert.equal(lib.hcLine("no core", lib.childTerminals([coordinator], "demo")), null);
+  assert.equal(lib.hcLine("no core", lib.childTerminals([coordinator], "demo", true)), null);
+  assert.equal(lib.hcLine("no core", lib.childTerminals([], "demo", true)), "hc: no core");
+  assert.equal(lib.hcLine("no core", lib.childTerminals([], "demo")), "hc: no core");
+  assert.equal(lib.hcLine(null, lib.childTerminals([], "demo", true)), null);
 });
 
 test("childState falls back to crook status when terminals() never saw the flock", () => {

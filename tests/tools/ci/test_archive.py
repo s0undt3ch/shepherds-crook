@@ -13,6 +13,7 @@ from toolr.testing import make_context
 from toolr.types import ResolvedPath
 
 from tests.tools.logs import errors
+from tools.ci import _archive_mtime
 from tools.ci import archive_check
 from tools.ci import check_archive
 from tools.ci import pack_archive
@@ -103,6 +104,48 @@ def test_stage_leaves_out_the_eval_suite(repo: Path, binary: Path, tmp_path: Pat
 def test_stage_refuses_a_tracked_symlink(repo: Path, binary: Path, tmp_path: Path) -> None:
     _git(repo, "add", "-f", "mod/leak")
     with pytest.raises(ValueError, match="symbolic link"):
+        stage_archive_folder(make_context(repo), repo, binary, tmp_path / "out", version="0.0.0-ci", triple=TRIPLE)
+
+
+def test_stage_refuses_a_tracked_file_deleted_from_the_working_tree(repo: Path, binary: Path, tmp_path: Path) -> None:
+    (repo / "mod/lib.js").unlink()
+    with pytest.raises(ValueError, match="mod/lib.js is tracked by git but is not a file"):
+        stage_archive_folder(make_context(repo), repo, binary, tmp_path / "out", version="0.0.0-ci", triple=TRIPLE)
+
+
+def test_stage_refuses_when_the_plugin_manifest_is_not_tracked(repo: Path, binary: Path, tmp_path: Path) -> None:
+    _git(repo, "rm", "-q", "--cached", "plugin/.claude-plugin/plugin.json")
+    with pytest.raises(ValueError, match="plugin.json is not tracked by git, so it would not ship"):
+        stage_archive_folder(make_context(repo), repo, binary, tmp_path / "out", version="0.0.0-ci", triple=TRIPLE)
+
+
+def test_the_archive_time_is_source_date_epoch_when_it_is_set(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "1700000000")
+    assert _archive_mtime(make_context(repo), repo) == 1700000000
+
+
+def test_the_archive_time_is_zero_when_git_has_no_commit_to_read(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    assert _archive_mtime(make_context(repo), repo) == 0
+
+
+def test_the_archive_time_is_zero_when_git_cannot_start(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    empty = tmp_path / "empty-bin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    assert _archive_mtime(make_context(repo), repo) == 0
+
+
+def test_stage_refuses_when_git_cannot_start(
+    repo: Path, binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    empty = tmp_path / "empty-bin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    with pytest.raises(ValueError, match="cannot list the files git tracks"):
         stage_archive_folder(make_context(repo), repo, binary, tmp_path / "out", version="0.0.0-ci", triple=TRIPLE)
 
 

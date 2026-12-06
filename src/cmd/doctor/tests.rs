@@ -585,3 +585,123 @@ fn a_check_that_errors_fails_alone_and_the_rest_still_report() {
     assert_eq!(doc["checks"].as_array().expect("checks").len(), 8);
     assert_eq!(doc["herdr_app_home"], Value::Null);
 }
+
+#[test]
+fn a_login_shell_that_prints_nothing_does_not_find_crook() {
+    let rig = healthy();
+    executable(&rig.fx.root().join("fakeshell"), "#!/bin/sh\nexit 0\n");
+    let c = rig.check("login-shell");
+    assert_eq!(c.status, Status::Warn);
+    assert!(c.detail.contains("does not find crook"), "{}", c.detail);
+    assert!(c.fix.is_some());
+}
+
+#[test]
+fn a_login_shell_that_cannot_start_is_a_warning_naming_it() {
+    let rig = healthy();
+    let missing = rig.fx.root().join("no-such-shell");
+    rig.fx.set_env("SHELL", &missing.display().to_string());
+    let c = rig.check("login-shell");
+    assert_eq!(c.status, Status::Warn);
+    assert!(c.detail.contains("could not run"), "{}", c.detail);
+    assert!(
+        c.detail.contains(&missing.display().to_string()),
+        "{}",
+        c.detail
+    );
+}
+
+#[test]
+fn a_marker_that_is_not_a_version_fails_the_mod_check() {
+    let rig = healthy();
+    std::fs::write(rig.app_home.join("mods/crook/.crook-version"), "banana\n").expect("write");
+    let c = rig.check("mod");
+    assert_eq!(c.status, Status::Fail);
+    assert!(c.detail.contains("not a version"), "{}", c.detail);
+    assert!(c.fix.as_deref().is_some_and(|f| f.contains("crook setup")));
+}
+
+#[test]
+fn a_config_file_that_parses_is_reported_as_read() {
+    let rig = healthy();
+    rig.fx.write_config("");
+    let c = rig.check("config");
+    assert_eq!(c.status, Status::Ok);
+    assert!(c.detail.starts_with("read "), "{}", c.detail);
+    assert!(c.detail.contains("config.toml"), "{}", c.detail);
+}
+
+#[test]
+fn a_roster_that_cannot_be_read_is_a_warning_naming_its_flock() {
+    let rig = healthy();
+    let flock = make_flock(&rig.fx, "broken");
+    std::fs::write(flock.folder.join("roster.json"), "{ not json").expect("write");
+    let c = rig.check("worktrees-ignored");
+    assert_eq!(c.status, Status::Warn);
+    assert!(
+        c.detail.contains("could not read the roster of broken"),
+        "{}",
+        c.detail
+    );
+}
+
+#[test]
+fn an_unreadable_roster_is_listed_next_to_an_unignored_repository() {
+    let rig = healthy();
+    let repo = init_repo(&rig.fx.root());
+    add_repo_child(&rig, "demo", &repo, State::Active);
+    let flock = make_flock(&rig.fx, "broken");
+    std::fs::write(flock.folder.join("roster.json"), "{ not json").expect("write");
+    let c = rig.check("worktrees-ignored");
+    assert_eq!(c.status, Status::Warn);
+    assert!(c.detail.contains("is not ignored in"), "{}", c.detail);
+    assert!(
+        c.detail.contains("could not read the roster of broken"),
+        "{}",
+        c.detail
+    );
+    assert!(c.fix.is_some());
+}
+
+#[test]
+fn fix_reports_a_mod_it_cannot_install_and_leaves_the_check_failing() {
+    let rig = healthy();
+    let mods = rig.app_home.join("mods");
+    std::fs::remove_dir_all(mods.join("crook")).expect("rm");
+    std::fs::set_permissions(&mods, std::fs::Permissions::from_mode(0o555)).expect("chmod");
+    let (out, bufs) = rig.doctor(true, false);
+    std::fs::set_permissions(&mods, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    assert!(out.is_err(), "the mod check still fails");
+    let text = bufs.out.text();
+    assert!(text.contains("could not install the mod"), "{text}");
+    assert!(!mods.join("crook").exists());
+}
+
+#[test]
+fn fix_reports_a_link_it_cannot_move_and_leaves_the_check_failing() {
+    let rig = healthy();
+    let dir = rig.fx.root().join("data/crook");
+    std::fs::remove_file(dir.join("current")).expect("rm");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).expect("chmod");
+    let (out, bufs) = rig.doctor(true, false);
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    assert!(out.is_err(), "the link check still fails");
+    let text = bufs.out.text();
+    assert!(text.contains("could not move the current link"), "{text}");
+    assert!(std::fs::symlink_metadata(dir.join("current")).is_err());
+}
+
+#[test]
+fn fix_reports_session_records_it_cannot_prune() {
+    let rig = healthy();
+    let sessions = rig.fx.root().join("state/crook/sessions");
+    std::fs::create_dir_all(sessions.parent().expect("parent")).expect("mkdir");
+    std::fs::write(&sessions, "not a folder").expect("write");
+    let (out, bufs) = rig.doctor(true, false);
+    out.expect("the checks pass, so the exit is still 0");
+    let text = bufs.out.text();
+    assert!(
+        text.contains("could not prune the session records"),
+        "{text}"
+    );
+}

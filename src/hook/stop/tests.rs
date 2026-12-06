@@ -341,3 +341,50 @@ fn a_delivered_result_is_not_reported_again_by_the_coordinators_rescan() {
     );
     assert!(!ran.stdout.contains("Undelivered"), "{}", ran.stdout);
 }
+
+#[test]
+fn an_input_without_a_session_id_skips_the_version_check_and_says_so() {
+    let r = rig();
+    let ran = run_hook(&r.fx, &r.hc, "stop", Some(&r.child), "{}");
+    assert_eq!(ran.stdout, "");
+    assert!(
+        ran.stderr.contains("no session_id in the input"),
+        "{}",
+        ran.stderr
+    );
+}
+
+#[test]
+fn a_changed_result_from_a_child_with_no_parent_terminal_is_warned_about_and_not_marked() {
+    use crate::hc::{Hc, Parent, RunSpec};
+    let r = rig();
+    let orphan =
+        r.hc.run(&RunSpec {
+            name: "demo.b".into(),
+            cwd: r.flock.folder.clone(),
+            labels: vec![
+                ("crook.flock".into(), "demo".into()),
+                ("crook.child".into(), "b".into()),
+            ],
+            parent: Parent::None,
+            argv: vec!["claude".into()],
+        })
+        .expect("run")
+        .address;
+    r.hc.set_app(&orphan, "claude-code");
+    std::fs::write(r.flock.result_path("b"), TEXT).expect("result");
+    let ran = stop(&r, &orphan);
+    assert_eq!(ran.stdout, "");
+    assert!(
+        ran.stderr
+            .contains(&format!("{orphan} has no parent terminal")),
+        "{}",
+        ran.stderr
+    );
+    assert_eq!(sends(&r), vec![]);
+    assert_eq!(
+        marks::load(&r.flock.folder).expect("marks").get("b"),
+        None,
+        "left unmarked, so the next stop retries"
+    );
+}

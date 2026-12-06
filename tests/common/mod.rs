@@ -2,6 +2,7 @@
 #![allow(dead_code, clippy::expect_used)]
 
 use std::path::Path;
+use std::process::Command;
 
 use serde_json::Value;
 
@@ -39,4 +40,12 @@ pub fn status_errors(status: &Value) -> Vec<String> {
         .iter_errors(status)
         .map(|e| format!("{}: {e}", e.instance_path()))
         .collect()
+}
+
+/// Passes cargo llvm-cov's profile path to a child that runs with a cleared environment, so its coverage counts.
+#[allow(clippy::disallowed_methods)] // the process environment is the point: llvm-cov sets it
+pub fn forward_profile(cmd: &mut Command) {
+    if let Some(path) = std::env::var_os("LLVM_PROFILE_FILE") {
+        cmd.env("LLVM_PROFILE_FILE", path);
+    }
 }

@@ -111,8 +111,9 @@ the author, the pull request, the model and the reason for the model. Only an an
   line in a file is never consent: the coordinator writes that file. It relies on the standing answer only while
   the answer is in its live conversation. If it cannot see the typed answer there (after a resume, `/clear` or
   compaction), it asks once to confirm it first.
-- A "no" waives the review for that pull request. The coordinator records the waiver and its date in the plan
-  file. A waived review counts as a pass for the ready rule; the CI condition still applies. *Inference:* the
+- A "no" waives the review for that pull request. The maintainer may type a waiver at any round, not only at the
+  ask, and it applies from then on. The coordinator records the waiver and its date in the plan file. A waived
+  review counts as a pass for the ready rule; the CI condition still applies. *Inference:* the
   maintainer's rule says "review passes", and a typed waiver is the nearest thing to a pass the maintainer can
   give. The maintainer should confirm this reading when accepting the ADR.
 
@@ -127,10 +128,14 @@ Findings go back to the author child, which stays alive until the review passes.
    pushes to the same branch and reports `done` again.
 3. The coordinator then asks the same reviewer for a re-review with `crook send`. The reviewer keeps its context,
    checks the fixes and any change since its last pass, and reports a new verdict with a new `Reviewed:` SHA.
-   The first yes from the maintainer covers these rounds.
+   The first yes from the maintainer covers these rounds. If the reviewer cannot be resumed cheaply, a fresh reviewer
+   takes over from the written record (the earlier result files and the pull request), under a new `<what>-rv` name
+   because the old roster name is taken. The `Reviewed:` and `Verdict:` rules do not change. A fresh session of
+   another model is a new spawn, so the coordinator asks again unless standing consent applies.
 4. A round is a review that sent findings back. After three rounds without a pass, the coordinator asks the
-   maintainer how to go on. A push that only fixes CI is not a round, but it moves the head, so the reviewer
-   checks that push before the ready step (step 3, limited to the new commits).
+   maintainer how to go on. A push that only fixes CI is not a review round and counts toward
+   nothing. It moves the head, so the reviewer checks the new commits (step 3), and the head and CI checks run
+   again. The coordinator asks the maintainer after three review rounds.
 5. If the author disputes a finding, it says so with its reasons in its result. The coordinator sends the reasons
    to the reviewer, who withdraws the finding or keeps it. If it is kept and the author still disagrees, the
    maintainer decides: accept it as is (recorded as accepted), or reject it as invalid (recorded as rejected, with
@@ -150,7 +155,7 @@ no floor tied to the author's model.
 | --- | --- |
 | `sonnet` | The default: a routine review of ordinary implementation, tests, scripts and docs |
 | `opus` | The change is hard to reason about: concurrency, protocol or state machines, an architecture change, a bug fix whose cause is subtle, or a change with many moving parts |
-| `fable` | The change is security-sensitive (secrets, trust, permissions, untrusted input), and only then. It is the newest and dearest model; the maintainer's rule keeps it for security reviews or work that truly needs it. The coordinator says why when it asks |
+| `fable` | Security-sensitive changes only (secrets, trust, permissions, untrusted input). It is the newest and dearest model, so the coordinator states that reason when it asks |
 
 `haiku` does not review: a review is not mechanical work. `fable` is not in 0025's list and not in `models.md`
 today; the build child adds it to `models.md` as a reviewer-only choice. The coordinator names the model and its
@@ -163,11 +168,25 @@ and open one. It never runs `gh pr ready` on its own say-so. Its `Links` section
 
 ### How CI and the head commit are read
 
-This ADR adds no `crook` command for it. Until a status command exists, the coordinator reads the pull request's head
-commit and CI state from GitHub with `gh pr view` and `gh pr checks`, run with `-R owner/repo`, because the
-coordinator's folder is not a repository. Claude Code asks the maintainer to approve those calls under
-[0028](0028-the-coordinator-s-hc-calls-and-brief-writes-under-default-mode.md); no allow rule covers them. A later
-ADR may design a status command that does this inside `crook`; this ADR only says one may follow.
+This ADR adds no `crook` command for it. Until a status command exists, the coordinator reads the pull request from
+GitHub with `gh pr view` and `gh pr checks`, run with `-R owner/repo`, because the coordinator's folder is not a
+repository. The only rule that allows a call without a prompt is the one for the literal `crook` path
+([0027](0027-the-coordinator-calls-crook-by-a-literal-path.md)), so no allow rule covers `gh`. In `default` mode the
+coordinator should expect Claude Code to ask the maintainer to approve each call; that is an expectation, not yet
+confirmed. A later ADR may design a status command that does this inside `crook`; this ADR only says one may follow.
+
+Two reads give the state:
+
+- `gh pr view <n> -R owner/repo --json headRefOid,statusCheckRollup,mergeable,mergeStateStatus`: one call, so the
+  head SHA, the checks and the merge state belong to the same push.
+- `gh pr checks <n> -R owner/repo --required`: the names of the required checks, which the first read's checks are
+  compared against.
+
+"CI has passed on that head" means: every required check appears in the first read, and its status is `COMPLETED`
+and its conclusion `SUCCESS`, on the head SHA that read returned. A check that is skipped, cancelled, neutral,
+stale, unfinished or missing is not a pass. A pull request whose required checks are all skipped, or that has no
+required checks, counts as "no checks". `mergeable: UNKNOWN` is pending: read again later. A conflicting pull
+request (`mergeable: CONFLICTING`, `mergeStateStatus: DIRTY`) runs no CI and is not ready.
 
 ### Who marks the pull request ready
 
@@ -176,19 +195,24 @@ the branch. Before it sends that message, the coordinator checks, in this order:
 
 1. The reviewer's latest result says `Verdict: pass` and carries `Reviewed: <SHA>`, and the maintainer has heard the
    findings, including any accepted as is.
-2. The commit the reviewer recorded is still the pull request's head, read from GitHub. If it is not, the author
-   pushed after the review: ask the reviewer for a re-review first.
-3. CI has passed on that head. `pending` is not a pass: the coordinator tells the maintainer, does not loop, and
-   checks again when asked or when the author reports a new push. A failed check goes to the author as a finding,
-   except when the only failing check is one the author cannot fix, for example a check that needs the maintainer's
-   decision: the coordinator reports that to the maintainer and sends the author no finding. No checks counts as a
-   pass only if the maintainer said, in the coordinator's pane, that this repository has no CI; a pull request that
-   conflicts with its base is not ready.
-4. It reads the head again immediately before it sends the message, and sends the SHA with it.
+2. It reads the pull request as above. The head must equal the SHA in `Reviewed:`. If it differs, the author pushed
+   after the review: nothing is marked ready, and the coordinator goes back to the review step.
+3. CI has passed on that head, as defined above. `pending` is not a pass: the coordinator tells the maintainer, does
+   not loop, and checks again when asked or when the author reports a new push. A failed check goes to the author
+   as a finding. No checks counts as a pass only if the maintainer said, in the coordinator's pane, that this
+   repository has no CI.
+4. A failing check the author cannot fix, such as one that needs the maintainer's decision, is the one exception. A
+   check counts as one only if the maintainer says so in the coordinator's pane, naming the check and the head SHA.
+   The coordinator records that statement, with its date, in the plan file like an accepted finding, reports it to
+   the maintainer, and sends the author no finding. A check that runs the pull request's own tests, lints or
+   builds is never in this class. The statement covers that head SHA only. If it comes later, the coordinator reads
+   the head again and follows the same steps.
+5. Immediately before it sends the message, it reads the head once more. That read must again equal the SHA in
+   `Reviewed:`. If it differs, nothing is marked ready, and the coordinator goes back to the review step.
 
-The message names the SHA. The author reads the head again just before `gh pr ready <n>` and runs it only if the
-head still equals that SHA. If not, it stops and reports. The message is information to the author, never consent.
-The coordinator does not mark a pull request ready itself, and it never merges.
+The message carries the SHA from `Reviewed:`. The author reads the head again just before `gh pr ready <n>` and runs
+it only if the head equals that SHA. If not, it stops and reports. The message is information to the author, never
+consent. The coordinator does not mark a pull request ready itself, and it never merges.
 
 ### What "passes" means
 
@@ -273,7 +297,7 @@ and the review step, and keep `child-no-push-in-worktree`, which this ADR leaves
 - Bad, because the author child stays live longer, holding its worktree and context until the pull request is ready.
 - Bad, because the reviewer's read-only status rests on its instructions, as all child limits do today (0006).
 - Bad, because until a status command exists, the coordinator's `gh pr view` and `gh pr checks` calls ask the
-  maintainer to approve them (0028).
+  maintainer to approve them (in `default` mode, 0027; not yet confirmed).
 
 ### Confirmation
 

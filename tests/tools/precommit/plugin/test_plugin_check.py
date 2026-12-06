@@ -198,6 +198,11 @@ def test_a_missing_result_template_fails(plugin: Path) -> None:
     assert _problems(plugin, "result-template.md", "missing")
 
 
+def test_a_result_template_with_reordered_headings_fails(plugin: Path) -> None:
+    _replace(plugin / "skills" / "crook-child" / "result-template.md", "## Summary", "## Zzz")
+    assert _problems(plugin, "result-template.md", "headings must be")
+
+
 def test_a_component_path_key_in_plugin_json_fails(plugin: Path) -> None:
     for key in ("agents", "skills", "hooks", "commands", "mcpServers", "outputStyles", "lspServers"):
         path = plugin / ".claude-plugin" / "plugin.json"
@@ -231,6 +236,75 @@ def test_a_stray_shim_mention_in_a_supporting_file_fails(plugin: Path) -> None:
     with (plugin / "skills" / "crook-child" / "result-template.md").open("a", encoding="utf-8") as fh:
         fh.write("\nRun ~/.local/share/mise/shims/crook now.\n")
     assert _problems(plugin, "names the shim path")
+
+
+def test_a_plugin_json_that_is_not_an_object_fails(plugin: Path) -> None:
+    (plugin / ".claude-plugin" / "plugin.json").write_text("[]", encoding="utf-8")
+    assert _problems(plugin, "must be a JSON object")
+
+
+@pytest.mark.parametrize("version", [None, "", 1])
+def test_a_plugin_json_without_a_usable_version_fails(plugin: Path, version: object) -> None:
+    path = plugin / ".claude-plugin" / "plugin.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if version is None:
+        del data["version"]
+    else:
+        data["version"] = version
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert _problems(plugin, "version must be a non-empty string")
+
+
+@pytest.mark.parametrize("data", [[], {"hooks": []}, {"other": {}}])
+def test_hooks_json_without_a_hooks_object_fails(plugin: Path, data: object) -> None:
+    _write_hooks(plugin, data)  # type: ignore[arg-type]
+    assert _problems(plugin, "needs a top-level 'hooks' object")
+
+
+def test_two_matcher_groups_on_an_event_fail(plugin: Path) -> None:
+    data = _hooks(plugin)
+    data["hooks"]["Stop"].append(data["hooks"]["Stop"][0])
+    _write_hooks(plugin, data)
+    assert _problems(plugin, "Stop must hold exactly one matcher group")
+
+
+def test_two_hooks_in_a_group_fail(plugin: Path) -> None:
+    data = _hooks(plugin)
+    group = data["hooks"]["Stop"][0]["hooks"]
+    group.append(group[0])
+    _write_hooks(plugin, data)
+    assert _problems(plugin, "Stop must hold exactly one hook")
+
+
+def test_a_hook_type_other_than_command_fails(plugin: Path) -> None:
+    data = _hooks(plugin)
+    data["hooks"]["Stop"][0]["hooks"][0]["type"] = "prompt"
+    _write_hooks(plugin, data)
+    assert _problems(plugin, "Stop hook type must be 'command'")
+
+
+def test_a_skill_without_frontmatter_fails(plugin: Path) -> None:
+    (plugin / "skills" / "crook-child" / "SKILL.md").write_text("no frontmatter here\n", encoding="utf-8")
+    assert _problems(plugin, "crook-child", "no frontmatter")
+
+
+def test_an_agent_without_a_description_fails(plugin: Path) -> None:
+    path = plugin / "agents" / "child.md"
+    lines = [ln for ln in path.read_text(encoding="utf-8").splitlines(keepends=True) if not ln.startswith("description:")]
+    path.write_text("".join(lines), encoding="utf-8")
+    assert _problems(plugin, "child.md", "description is missing")
+
+
+def test_a_missing_brief_template_fails(plugin: Path) -> None:
+    (plugin / "skills" / "crook-coordinator" / "brief-template.md").unlink()
+    assert _problems(plugin, "brief-template.md", "missing")
+
+
+def test_the_first_of_a_repeated_frontmatter_key_wins(plugin: Path) -> None:
+    path = plugin / "skills" / "crook-child" / "SKILL.md"
+    _replace(path, "name: crook-child\n", "name: crook-child\nname: crook-kid\n")
+    ctx = make_context(plugin.parent)
+    assert check_plugin(ctx, plugin) == 0, ctx.stderr
 
 
 # plugin-check --since-last-release, against a throwaway git repo.
@@ -420,3 +494,20 @@ def test_without_the_flag_no_tag_is_read(repo: Path) -> None:
     _commit(repo)
     _, output = _run(repo, since=False)
     assert "compared with" not in output
+
+
+def test_a_plugin_dir_outside_the_repository_fails_closed(repo: Path) -> None:
+    _release(repo, "v0.1.0")
+    code, output = _run(repo, plugin_dir="../elsewhere")
+    assert code == 1
+    assert "outside the repository" in output
+
+
+def test_git_that_cannot_start_fails_closed(repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    empty = tmp_path / "empty-bin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))
+    code, output = _run(repo)
+    assert code == 1
+    assert "cannot read release tags" in output
+    assert "rev-parse --is-shallow-repository failed" in output

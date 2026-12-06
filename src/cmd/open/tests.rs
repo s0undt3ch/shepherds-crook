@@ -487,3 +487,85 @@ fn a_failed_rename_warns_and_the_launch_goes_on() {
     assert!(err.starts_with("warning: could not rename"), "{err}");
     assert!(err.contains("the old file stays"), "{err}");
 }
+
+#[test]
+fn a_closed_flock_keeps_its_readme() {
+    let fx = Fixture::new();
+    let flock = make_flock(&fx, "demo");
+    std::fs::write(flock.folder.join("README.md"), "the plan").expect("write");
+    crate::files::roster::mark_all_done(&flock.folder).expect("close");
+    open(&fx, &FakeHc::new(), &mut Buffers::default()).expect_err("refused");
+    assert!(flock.folder.join("README.md").exists());
+    assert!(!flock.folder.join("FLOCK.md").exists());
+}
+
+#[cfg(unix)]
+mod links {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn a_dangling_flock_md_link_counts_as_present_and_is_kept() {
+        let fx = Fixture::new();
+        let flock = make_flock(&fx, "demo");
+        std::fs::write(flock.folder.join("README.md"), "old").expect("write");
+        symlink("missing", flock.folder.join("FLOCK.md")).expect("link");
+        let mut bufs = Buffers::default();
+        open(&fx, &FakeHc::new(), &mut bufs).expect("opens");
+        assert_eq!(
+            std::fs::read_link(flock.folder.join("FLOCK.md")).expect("still a link"),
+            std::path::Path::new("missing")
+        );
+        assert_eq!(
+            std::fs::read_to_string(flock.folder.join("README.md")).expect("read"),
+            "old"
+        );
+        assert_eq!(bufs.err.text().matches("warning: both").count(), 1);
+    }
+
+    #[test]
+    fn a_link_to_a_file_is_renamed_as_a_link() {
+        let fx = Fixture::new();
+        let flock = make_flock(&fx, "demo");
+        std::fs::write(flock.folder.join("plan.txt"), "the plan").expect("write");
+        symlink("plan.txt", flock.folder.join("README.md")).expect("link");
+        open(&fx, &FakeHc::new(), &mut Buffers::default()).expect("opens");
+        assert!(flock.folder.join("README.md").symlink_metadata().is_err());
+        assert_eq!(
+            std::fs::read_to_string(flock.folder.join("FLOCK.md")).expect("read"),
+            "the plan"
+        );
+    }
+
+    #[test]
+    fn a_dangling_readme_link_is_skipped_with_a_warning() {
+        let fx = Fixture::new();
+        let flock = make_flock(&fx, "demo");
+        symlink("missing", flock.folder.join("README.md")).expect("link");
+        let mut bufs = Buffers::default();
+        open(&fx, &FakeHc::new(), &mut bufs).expect("opens");
+        assert!(flock.folder.join("README.md").symlink_metadata().is_ok());
+        assert!(flock.folder.join("FLOCK.md").symlink_metadata().is_err());
+        assert!(
+            bufs.err.text().contains("not renamed"),
+            "{}",
+            bufs.err.text()
+        );
+    }
+}
+
+#[test]
+fn a_readme_folder_is_skipped_with_a_warning() {
+    let fx = Fixture::new();
+    let flock = make_flock(&fx, "demo");
+    std::fs::create_dir(flock.folder.join("README.md")).expect("mkdir");
+    let mut bufs = Buffers::default();
+    open(&fx, &FakeHc::new(), &mut bufs).expect("opens");
+    assert!(flock.folder.join("README.md").is_dir());
+    assert!(!flock.folder.join("FLOCK.md").exists());
+    assert!(
+        bufs.err.text().contains("is a folder"),
+        "{}",
+        bufs.err.text()
+    );
+}

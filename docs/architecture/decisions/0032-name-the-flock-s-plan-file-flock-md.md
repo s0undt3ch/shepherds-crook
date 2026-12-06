@@ -1,7 +1,7 @@
 ---
 number: 32
 title: Name the flock's plan file FLOCK.md
-status: proposed
+status: accepted
 date: 2026-12-06
 decision-makers:
 - maintainer

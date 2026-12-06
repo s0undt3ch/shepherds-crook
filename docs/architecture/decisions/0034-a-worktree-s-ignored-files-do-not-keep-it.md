@@ -100,14 +100,26 @@ same as a `.gitignore` entry.
 
 ### The nested-repository check
 
-A nested repository is a directory under the worktree that holds a `.git` (a folder or a file), other than the
-worktree's own and other than a submodule (below). The walk follows these rules:
+A nested repository is a directory under the worktree that holds an entry named `.git`, of any type (a folder, a
+file or a symlink), other than the worktree's own and other than a submodule (below). The walk follows these rules:
 
-- It does not follow symlinks.
+- It does not follow symlinks, except that a symlink named `.git` marks its directory as a nested repository.
 - It never enters a `.git`.
 - It stops at the first repository it finds on a path, so a repository inside another one is not examined.
 - It skips the paths the index records as submodules (`git ls-files -s`, mode `160000`).
 - A `.git` file counts, so a linked worktree under the worktree is found.
+- It reads each directory's entries in order of their names (bytes), so the order does not depend on the machine.
+
+Every git call crook makes in a nested repository, and the existing `git status` in the worktree, carries
+`-c core.fsmonitor=false`. A repository's own config can name a command for `core.fsmonitor`, and `git status` runs
+it. A child can set it, and the command would then run as the maintainer, at `crook stop`. Tested in a scratch
+repository (git 2.56.1): with `core.fsmonitor` set in a nested clone's config, and again in the repository's shared
+config, a plain `git status` ran the script, and with `-c core.fsmonitor=false` it did not. Other config keys that
+run commands were not tested.
+
+Before it runs the tests, crook checks that `git -C <path> rev-parse --show-toplevel` resolves to `<path>` itself
+(both canonicalised), as `removal_blockers` already does for the worktree. A repository whose `.git` folder is
+damaged makes git look upward, so every later call would describe the outer worktree and pass.
 
 For each repository found, crook keeps the worktree when any of these holds:
 
@@ -118,22 +130,38 @@ For each repository found, crook keeps the worktree when any of these holds:
   commit: a detached HEAD with commits on no remote branch.
 - `git -C <path> stash list` prints a line.
 
-**A failure keeps the worktree.** If crook cannot read a directory, cannot make sense of a `.git` file, or a
-`git -C` call exits non-zero (for example "dubious ownership"), the worktree is kept and the reason says why. The
-walk never skips what it cannot check, because a skip loses work silently.
+**A failure keeps the worktree.** If crook cannot read a directory, cannot make sense of a `.git` file, a
+`git -C` call exits non-zero (for example "dubious ownership"), or `rev-parse --show-toplevel` does not resolve to
+the path itself, the worktree is kept and the reason says why. The walk never skips what it cannot check, because a
+skip loses work silently. Tested in a scratch repository (git 2.56.1), under an ignored `vendor/`:
+
+| Nested `.git` | What git does | Outcome |
+| --- | --- | --- |
+| Folder with `HEAD` deleted, one unpushed commit inside | `rev-parse --show-toplevel` prints the outer worktree, exit 0; the four tests pass on the outer repository; `git worktree remove` deletes it | kept: top level is not the path |
+| Empty folder | the same | kept: top level is not the path |
+| Symlink to a git directory elsewhere, a modified file in the working tree | `git status` works and prints `M t`; the top level resolves to the path | tests run, the `status` test fires |
+| File pointing nowhere, or holding garbage | exit 128 | kept: "could not be checked" (reported by the reviewer; not rerun here) |
 
 **The warning.** Each reason is one line of text, because `mod/lib.js` (the `warnings` function) parses stderr line
 by line and a second line would carry no `warning:` prefix. crook replaces a newline in a path or in git's message
 with a space, and uses the first line of git's message. The reasons, with `<rel>` the path relative to the worktree:
 
-- `nested repository <rel> has uncommitted changes` (the `status` test or the `stash list` test).
-- `nested repository <rel> has commits on no remote branch` (either `rev-list` test).
 - `nested repository <rel> could not be checked: <why>` (any failure above, including an unreadable directory,
   where `<rel>` is the directory).
+- `nested repository <rel> has uncommitted changes or a stash` (the `status` test or the `stash list` test).
+- `nested repository <rel> has commits on no remote branch` (either `rev-list` test).
+
+A repository gets one reason, the first in that order: a failed check hides the rest, because the other tests may
+not have run, and uncommitted changes come before commits on no remote branch because they are quicker to fix.
 
 Each reason sits in the same `warning:` line as the other reasons, joined with `; `. With many repositories the
-line would not stay readable, so crook names the first three in walk order and adds one reason, `and <n> more
-nested repositories`. This is the shape `NAMED_IGNORED` gave the old reason.
+line would not stay readable, so crook sorts the reasons by relative path (bytes), names the first three, and adds
+one reason, `and <n> more nested repositories`. `<n>` counts the repositories that had a reason beyond the three
+named; clean ones are not counted, and a "could not be checked" reason counts like any other. This is the shape
+`NAMED_IGNORED` gave the old reason.
+
+The same rule covers the existing reason for git's own refusal (`Removal::Kept(vec![out.stderr.trim()…])`): git's
+locked-worktree message has two lines, so crook replaces every newline in it with a space.
 
 Seen in a scratch repository (git 2.56.1) with ignored `vendor/` holding ten repositories. `git status` in the
 worktree printed nothing, and `git worktree remove` exited 0 and deleted all ten. The four tests, per repository
@@ -157,8 +185,9 @@ The `prune` row is a false positive that fails safe: the branch was pushed, but 
 tip is on no remote ref. crook keeps the worktree, and the reason says "on no remote branch", which is true.
 
 Cost: the walk reads every directory entry in the worktree once, including `target/` and `node_modules/`, and runs
-no git call except for the repositories it finds. A repository with more than a bare `git init` costs four git
-calls. Measured by the reviewer of this pull request, on Linux: `find t -name .git -not -path '*/.git/*'` over
+no git call except one `git ls-files -s` for the submodule skip and the calls for each repository it finds. A
+repository with more than a bare `git init` costs five git calls (the top-level check and the four tests).
+Measured by the reviewer of this pull request, on Linux: `find t -name .git -not -path '*/.git/*'` over
 300,000 empty files in 300 directories on tmpfs took 0.027 s, and a Python `os.scandir` walk that skips symlinks
 took 0.11 s. Not measured: a cold cache, a real disk, macOS, a real `node_modules/`. The walk runs only when
 `crook stop` or `crook close` tries a removal, once per child.
@@ -216,6 +245,9 @@ list. This removes the case at its source; the check above catches the child tha
   - Remove the `!l.starts_with("!!")` condition from the "uncommitted changes" test (line 186).
   - Remove the `!!` reason (lines 192 to 195), the `ignored_reason` function and `NAMED_IGNORED`.
   - Fix its doc comment, which names ignored files. The doc comment of `remove_worktree` is already true.
+  - Add `-c core.fsmonitor=false` to its `git status` call, and to every git call of the nested check.
+  - Replace newlines with spaces in the reason that wraps git's stderr (`Removal::Kept(vec![out.stderr.trim()…])`
+    in `remove_worktree`), so every reason is one line.
   - Keep `status.showUntrackedFiles=all`, `--untracked-files=all` and `--ignore-submodules=none`, so a nested
     repository that is not ignored still shows as `??`.
   - Add the nested-repository check above as new reasons, with a helper for the walk.
@@ -224,13 +256,18 @@ list. This removes the case at its source; the check above catches the child tha
   keep a worktree. Add tests for:
   - an ignored file inside an untracked folder, and an untracked nested repository;
   - one for each row of the nested-repository table, including a repository under an ignored `vendor/`;
-  - the walk's own rules: a symlink to a repository is not followed; a `.git` is never entered; the walk stops at
-    the first repository on a path; a submodule is skipped; a `.git` file (a linked worktree) is found; an unborn
-    HEAD skips the HEAD test;
+  - the walk's own rules: a symlink to a repository is not followed; a symlink named `.git` is found; a `.git` is
+    never entered; the walk stops at the first repository on a path; a submodule is skipped; a `.git` file (a
+    linked worktree) is found; an unborn HEAD skips the HEAD test; entries are read in name order;
   - failure: an unreadable directory and a `git -C` call that fails each keep the worktree with a "could not be
-    checked" reason;
-  - the warning: one line per removal, a newline in a path becomes a space, and more than three repositories give
-    three reasons and `and <n> more nested repositories`.
+    checked" reason; so does a `.git` folder with `HEAD` deleted and an empty `.git` folder, because the top level
+    is not the path; a `.git` symlink to a git directory elsewhere runs the tests;
+  - `core.fsmonitor`: a nested repository, and the worktree, each with a script in `core.fsmonitor`, do not run it
+    during the check;
+  - the warning: one line per removal; a newline in a path becomes a space; git's two-line locked-worktree message
+    becomes one line; more than three repositories give three reasons sorted by relative path and
+    `and <n> more nested repositories`, with `<n>` counting only repositories that had a reason; a repository with
+    both changes and a local commit gets the "uncommitted changes or a stash" reason alone.
 - `plugin/skills/crook-coordinator/SKILL.md`, "Stop a child": the sentence "holds no uncommitted or ignored
   files" becomes "holds no uncommitted changes and no untracked files that git does not ignore, and no nested
   repository with uncommitted changes or commits on no remote branch". "Uncommitted" keeps staged files in.

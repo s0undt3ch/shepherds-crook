@@ -110,12 +110,33 @@ file or a symlink), other than the worktree's own and other than a submodule (be
 - A `.git` file counts, so a linked worktree under the worktree is found.
 - It reads each directory's entries in order of their names (bytes), so the order does not depend on the machine.
 
-Every git call crook makes in a nested repository, and the existing `git status` in the worktree, carries
-`-c core.fsmonitor=false`. A repository's own config can name a command for `core.fsmonitor`, and `git status` runs
-it. A child can set it, and the command would then run as the maintainer, at `crook stop`. Tested in a scratch
-repository (git 2.56.1): with `core.fsmonitor` set in a nested clone's config, and again in the repository's shared
-config, a plain `git status` ran the script, and with `-c core.fsmonitor=false` it did not. Other config keys that
-run commands were not tested.
+Git runs commands that a repository's config names. A child can write that config, and the command then runs as the
+maintainer, at `crook stop`. The build must neutralise commands that git runs from configuration as a class, for
+every git call crook makes on a worktree or on a nested repository (`status`, `rev-list`, `stash list`,
+`rev-parse`, `ls-files` and `worktree remove`), not only one key. The same exposure exists today in crook's
+existing git calls on the worktree. `core.fsmonitor=false` is the first step, because it closes one key; the case
+found beyond it is `filter.<name>.clean`.
+
+Tested in a scratch repository (git 2.56.1), counted by whether a script ran:
+
+- `core.fsmonitor` set in a nested clone's config, and in the repository's shared config: a plain `git status` ran
+  the script; `-c core.fsmonitor=false` stopped it.
+- `core.fsmonitor` in the shared config: `git worktree remove` ran the script; `-c core.fsmonitor=false worktree
+  remove` did not, and neither did `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false`.
+  So the flag goes on `git worktree remove` too.
+- `filter.<name>.clean`, named by a tracked `.gitattributes`, on a changed file: `git status` ran it, also with
+  `-c core.fsmonitor=false`. Overriding that one key through the environment stopped it. The reviewer saw it did
+  not run under `rev-list` or `stash list`.
+- Tried by the reviewer, not run by `status`, `rev-list` or `stash list`: `core.hooksPath`, `diff.external`,
+  `core.sshCommand`, `core.pager`, `core.editor`, `credential.helper` and `gpg.program`. This author did not rerun
+  them. The pager result says nothing about a terminal, because the output was a pipe.
+- Not tried by anyone: `core.fsmonitor=true` (the built-in daemon), `textconv`, `include.path`, `core.askPass`
+  and the `submodule` options.
+
+I found no single git option that neutralises the class. Overriding a key through `GIT_CONFIG_COUNT` names that
+key, so it is one more key, not the class. The choice of method is the build's: it must be tested against the keys
+above before it is called done. Until then the position is the one the existing `git status` already has: crook
+trusts the worktree's repository config, and this ADR closes `core.fsmonitor` and no more.
 
 Before it runs the tests, crook checks that `git -C <path> rev-parse --show-toplevel` resolves to `<path>` itself
 (both canonicalised), as `removal_blockers` already does for the worktree. A repository whose `.git` folder is
@@ -245,9 +266,13 @@ list. This removes the case at its source; the check above catches the child tha
   - Remove the `!l.starts_with("!!")` condition from the "uncommitted changes" test (line 185).
   - Remove the `!!` reason (lines 192 to 195), the `ignored_reason` function and `NAMED_IGNORED`.
   - Fix its doc comment, which names ignored files. The doc comment of `remove_worktree` is already true.
-  - Add `-c core.fsmonitor=false` to its `git status` call, and to every git call of the nested check.
+  - Add `-c core.fsmonitor=false` to its `git status` call, to the `git worktree remove` call in `remove_worktree`,
+    and to every git call of the nested check; and neutralise the other commands git runs from configuration as a
+    class (see above), `filter.<name>.clean` first.
   - Replace newlines with spaces in the reason that wraps git's stderr (`Removal::Kept(vec![out.stderr.trim()…])`
     in `remove_worktree`), so every reason is one line.
+  - Do the same for the `Err` branch of `retire_worktree` in `src/cmd/mod.rs` (`kept worktree …: could not check
+    it: {e}`), where a failing git call such as dubious ownership prints several lines.
   - Keep `status.showUntrackedFiles=all`, `--untracked-files=all` and `--ignore-submodules=none`, so a nested
     repository that is not ignored still shows as `??`.
   - Add the nested-repository check above as new reasons, with a helper for the walk.
@@ -263,11 +288,14 @@ list. This removes the case at its source; the check above catches the child tha
     checked" reason; so does a `.git` folder with `HEAD` deleted and an empty `.git` folder, because the top level
     is not the path; a `.git` symlink to a git directory elsewhere runs the tests;
   - `core.fsmonitor`: a nested repository, and the worktree, each with a script in `core.fsmonitor`, do not run it
-    during the check;
+    during the check, and a script in the shared config does not run during `git worktree remove`; a
+    `filter.<name>.clean` command does not run during `git status` either;
   - the warning: one line per removal; a newline in a path becomes a space; git's two-line locked-worktree message
-    becomes one line; more than three repositories give three reasons sorted by relative path and
-    `and <n> more nested repositories`, with `<n>` counting only repositories that had a reason; a repository with
-    both changes and a local commit gets the "uncommitted changes or a stash" reason alone.
+    becomes one line; so does the `could not check it: <error>` reason of the `Err` branch of `retire_worktree`
+    (`src/cmd/mod.rs`), for example a multi-line "dubious ownership" error;
+    more than three repositories give three reasons sorted by relative path and `and <n> more nested repositories`,
+    with `<n>` counting only repositories that had a reason; a repository with both changes and a local commit gets
+    the "uncommitted changes or a stash" reason alone.
 - `plugin/skills/crook-coordinator/SKILL.md`, "Stop a child": the sentence "holds no uncommitted or ignored
   files" becomes "holds no uncommitted changes and no untracked files that git does not ignore, and no nested
   repository with uncommitted changes or commits on no remote branch". "Uncommitted" keeps staged files in.

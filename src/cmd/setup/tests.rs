@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -396,4 +397,96 @@ fn a_setup_killed_between_its_renames_is_recovered_before_the_marker_checks() {
         std::fs::read_to_string(home.join("mods/crook/.crook-version")).expect("marker"),
         "0.4.0\n"
     );
+}
+
+fn chmod(path: &Path, mode: u32) {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).expect("chmod");
+}
+
+#[test]
+fn folders_inside_the_mod_are_copied_with_their_files() {
+    let fx = Fixture::new();
+    let home = app_home(&fx);
+    let install = fake_install(&fx, "0.2.0");
+    let nested = install.mod_dir().join("assets/deep");
+    std::fs::create_dir_all(&nested).expect("mkdir");
+    std::fs::write(nested.join("icon.txt"), "icon").expect("write");
+    setup(&fx, &install, false).0.expect("setup");
+    let copied = std::fs::read_to_string(home.join("mods/crook/assets/deep/icon.txt"));
+    assert_eq!(copied.expect("copied"), "icon");
+}
+
+#[test]
+fn session_records_that_cannot_be_pruned_are_a_warning_not_a_failure() {
+    let fx = Fixture::new();
+    app_home(&fx);
+    let sessions = fx.root().join("state/crook/sessions");
+    std::fs::create_dir_all(sessions.parent().expect("parent")).expect("mkdir");
+    std::fs::write(&sessions, "not a folder").expect("write");
+    let (out, bufs) = setup(&fx, &fake_install(&fx, "0.2.0"), false);
+    out.expect("still succeeds");
+    assert!(
+        bufs.err
+            .text()
+            .contains("could not prune the session records"),
+        "{}",
+        bufs.err.text()
+    );
+}
+
+#[test]
+fn a_marker_that_cannot_be_read_stops_setup_and_names_it() {
+    let fx = Fixture::new();
+    let home = app_home(&fx);
+    let marker = home.join("mods/crook/.crook-version");
+    std::fs::create_dir_all(&marker).expect("a folder where the marker file should be");
+    let msg = setup(&fx, &fake_install(&fx, "0.2.0"), false)
+        .0
+        .expect_err("refused")
+        .to_string();
+    assert!(msg.contains(".crook-version"), "{msg}");
+}
+
+#[test]
+fn a_mods_folder_that_cannot_be_looked_into_stops_setup() {
+    let fx = Fixture::new();
+    let home = app_home(&fx);
+    let mods = home.join("mods");
+    std::fs::create_dir_all(mods.join("crook")).expect("mkdir");
+    chmod(&mods, 0o000);
+    let out = setup(&fx, &fake_install(&fx, "0.2.0"), false).0;
+    chmod(&mods, 0o755);
+    let msg = out.expect_err("cannot inspect").to_string();
+    assert!(msg.contains("mods/crook"), "{msg}");
+}
+
+#[test]
+fn a_file_the_mod_copy_cannot_read_fails_setup_and_leaves_no_staging_folder() {
+    let fx = Fixture::new();
+    let home = app_home(&fx);
+    let install = fake_install(&fx, "0.2.0");
+    let locked = install.mod_dir().join("locked.js");
+    std::fs::write(&locked, "secret").expect("write");
+    chmod(&locked, 0o000);
+    let out = setup(&fx, &install, false).0;
+    chmod(&locked, 0o644);
+    let msg = out.expect_err("cannot copy").to_string();
+    assert!(msg.contains("locked.js"), "{msg}");
+    assert!(!home.join(".crook-mod-staging").exists());
+    assert!(!home.join("mods/crook").exists());
+}
+
+#[test]
+fn a_stale_staging_folder_that_cannot_be_removed_stops_setup() {
+    let fx = Fixture::new();
+    let home = app_home(&fx);
+    let staging = home.join(".crook-mod-staging");
+    std::fs::create_dir_all(&staging).expect("mkdir");
+    std::fs::write(staging.join("left-over"), "x").expect("write");
+    chmod(&staging, 0o555);
+    let out = setup(&fx, &fake_install(&fx, "0.2.0"), false).0;
+    chmod(&staging, 0o755);
+    let msg = out.expect_err("cannot clear").to_string();
+    assert!(msg.contains(".crook-mod-staging"), "{msg}");
+    assert!(!home.join("mods/crook").exists());
 }

@@ -8,18 +8,14 @@ decision-makers:
 links:
 - target: 3
   kind: amends
-- target: 20
-  kind: amends
 - target: 25
   kind: amends
 ---
 
 # Adversarial review and draft pull requests for child changes
 
-Amends [0003](0003-coordinator-session-delegates-to-children.md), [0020](0020-mechanical-steps-run-through-crook.md)
-and [0025](0025-roles-and-child-models.md): a child's repository changes go through a review before they are ready;
-a new `crook pr-status` step reads a pull request's head commit and CI state; the coordinator picks the reviewer's
-model.
+Amends [0003](0003-coordinator-session-delegates-to-children.md) and [0025](0025-roles-and-child-models.md): a
+child's repository changes go through a review before they are ready; the coordinator picks the reviewer's model.
 
 This ADR builds on [0032](0032-name-the-flock-s-plan-file-flock-md.md), which renamed the flock's plan file from
 `README.md` to `FLOCK.md` (accepted, pull request 15, merged). Below, "the plan file" means that file.
@@ -43,9 +39,6 @@ behave, so they need a decision first.
   ([0023](0023-crook-manages-child-worktrees.md)). The flow must not fight that.
 - Consent counts only when the maintainer types it in the coordinator's pane
   ([0025](0025-roles-and-child-models.md), the coordinator skill).
-- The coordinator makes no raw call outside `crook`, and mechanical steps run through `crook` subcommands
-  ([0020](0020-mechanical-steps-run-through-crook.md), [0027](0027-the-coordinator-calls-crook-by-a-literal-path.md),
-  [0028](0028-the-coordinator-s-hc-calls-and-brief-writes-under-default-mode.md)).
 
 ## Considered options
 
@@ -54,19 +47,16 @@ behave, so they need a decision first.
 - The coordinator reviews the diff itself.
 - The maintainer reviews everything by hand, with no review step in crook.
 
-For the CI check, two further options: the coordinator calls `gh` itself, or a `crook pr-status` subcommand does.
-
 ## Decision outcome
 
 Chosen option: "A separate reviewer child", because the author cannot judge its own change and the
-coordinator must keep its context small. For CI, chosen: a `crook pr-status` subcommand. The points below settle
-each question.
+coordinator must keep its context small. The points below settle each question.
 
 ### Scope
 
 The rules cover a child that changes a repository (spawned with `--repo`) and whose brief says to push and open a
-pull request. If such a child reports `done` but `crook pr-status` finds no pull request for its branch, the
-coordinator does not accept the work: it tells the author to open the draft pull request, and the review starts
+pull request. If such a child reports `done` but the coordinator finds no pull request for its branch, it
+does not accept the work: it tells the author to open the draft pull request, and the review starts
 after that. Out of reach:
 
 - Pull requests that are not from a child, such as the maintainer's own. crook neither reviews nor gates them.
@@ -173,36 +163,11 @@ and open one. It never runs `gh pr ready` on its own say-so. Its `Links` section
 
 ### How CI and the head commit are read
 
-The coordinator makes no raw `gh` call. The decision follows 0020 and leaves 0027 and 0028 as they are: a new
-subcommand, `crook pr-status <child> [--reviewed <sha>] [--wait <seconds>] [--json]`, reads the pull request of
-the child's branch. crook runs `gh` inside the child's repository, so it needs no `-R owner/repo` and does not
-depend on the coordinator's folder, which is not a repository.
-
-- One read: crook makes a single `gh pr view --json headRefOid,isDraft,mergeable,statusCheckRollup` call, so the
-  head SHA, the draft state, the conflict state and the checks always belong to the same push. The JSON output
-  carries the head SHA and the state.
-- The reviewed commit is compared by crook, not by the model: with `--reviewed <sha>`, a head that differs from the
-  SHA is its own result.
-- CI state: `passed`, `failed`, `pending` or `none`. `passed` means that the rollup lists at least one check, none
-  is unfinished and every one that finished succeeded (a skipped check does not fail). "Required" is not used: with
-  branch protection, GitHub lists the required checks in the rollup like any other, and with none, every listed
-  check counts. `gh pr checks --required` is not used, because with no branch protection it has nothing to report.
-- Not early: crook reports `passed` only if the head commit is at least 60 seconds old and two reads 15 seconds
-  apart list the same checks, because right after a push GitHub may list only some of them. Otherwise it reports
-  `pending`.
-- `--wait <seconds>` (at most 600) makes crook poll inside the one call until the state is not `pending`, so the
-  coordinator does not loop and a pending run does not stall unseen: it calls with `--wait`, and if the state is
-  still `pending` it tells the maintainer and calls again when the maintainer or the author prompts it.
-- Exit codes. 0: the state is `passed`, the pull request is a draft or ready, it has no conflict and, with
-  `--reviewed`, the head equals the SHA. 1 keeps its meaning from 0028 (crook refused the call) and is never used
-  for a CI state. The others: 20 CI `failed`, 21 `pending`, 22 `none`, 23 head differs from `--reviewed`, 24 no
-  pull request for the branch, 25 conflicts with its base. 9 and 11 stay as in 0028. When more than one applies,
-  the lowest code wins; the JSON lists them all. (`gh pr checks` itself exits 8 for pending; crook does not pass
-  that code on.)
-
-`crook doctor` checks that `gh` is on the `PATH` and logged in. *Inference:* the allow rule 0027 and 0028 give the
-literal `crook` path (`src/launch.rs:97`, as the reviewer of round 2 read it) matches the path and not the
-subcommand, so it covers `pr-status`; the build child confirms that, and adds no `gh` allow rule.
+This ADR adds no `crook` command for it. Until a status command exists, the coordinator reads the pull request's head
+commit and CI state from GitHub with `gh pr view` and `gh pr checks`, run with `-R owner/repo`, because the
+coordinator's folder is not a repository. Claude Code asks the maintainer to approve those calls under
+[0028](0028-the-coordinator-s-hc-calls-and-brief-writes-under-default-mode.md); no allow rule covers them. A later
+ADR may design a status command that does this inside `crook`; this ADR only says one may follow.
 
 ### Who marks the pull request ready
 
@@ -211,17 +176,19 @@ the branch. Before it sends that message, the coordinator checks, in this order:
 
 1. The reviewer's latest result says `Verdict: pass` and carries `Reviewed: <SHA>`, and the maintainer has heard the
    findings, including any accepted as is.
-2. `crook pr-status <author> --reviewed <SHA from Reviewed:>` exits 0. Exit 23 means the author pushed after the
-   review: ask the reviewer for a re-review first.
-3. The same call reports CI `passed` (exit 0, not 21). `pending` is not a pass: the coordinator tells the maintainer,
-   does not loop, and checks again when asked or when the author reports a new push. `failed` goes to the author as a
-   finding. `none` counts as a pass only if the maintainer said, in the coordinator's pane, that this repository has
-   no CI; a pull request that conflicts with its base is not ready.
-4. It runs the same call once more immediately before it sends the message, and sends the SHA with it.
+2. The commit the reviewer recorded is still the pull request's head, read from GitHub. If it is not, the author
+   pushed after the review: ask the reviewer for a re-review first.
+3. CI has passed on that head. `pending` is not a pass: the coordinator tells the maintainer, does not loop, and
+   checks again when asked or when the author reports a new push. A failed check goes to the author as a finding,
+   except when the only failing check is one the author cannot fix, for example a check that needs the maintainer's
+   decision: the coordinator reports that to the maintainer and sends the author no finding. No checks counts as a
+   pass only if the maintainer said, in the coordinator's pane, that this repository has no CI; a pull request that
+   conflicts with its base is not ready.
+4. It reads the head again immediately before it sends the message, and sends the SHA with it.
 
-The message names the SHA. The author reads `gh pr view <n> --json headRefOid` just before `gh pr ready <n>` and
-runs it only if the head still equals that SHA. If not, it stops and reports. The message is information to the
-author, never consent. The coordinator does not mark a pull request ready itself, and it never merges.
+The message names the SHA. The author reads the head again just before `gh pr ready <n>` and runs it only if the
+head still equals that SHA. If not, it stops and reports. The message is information to the author, never consent.
+The coordinator does not mark a pull request ready itself, and it never merges.
 
 ### What "passes" means
 
@@ -240,18 +207,12 @@ Minor findings never block. The coordinator reports them to the maintainer and t
 
 The build child makes these changes. This ADR does not make them.
 
-`src/` (the `crook` binary):
-
-- A `crook pr-status <child>` subcommand as above, with `--reviewed`, `--wait`, `--json`, the exit codes above,
-  tests with a stub `gh` (each CI state, a partial check list, a conflict, no pull request, a moved head), and a
-  `gh` check in `crook doctor`. If `crook open` lists its allowed subcommands anywhere (`src/launch.rs`), keep it
-  in step. No `gh` allow rule is added.
-
 `plugin/skills/crook-coordinator/SKILL.md`:
 
 - Add a section "Review a child's repository changes" holding the process above: when to ask, standing consent and
   its re-confirmation, how to spawn and name the reviewer, the `Reviewed:` and `Verdict:` lines, the findings loop,
-  disputes, the three-round rule, the waiver, and the readiness check with `crook pr-status`.
+  disputes, the three-round rule, the waiver, and the readiness check in words (`gh pr view` and
+  `gh pr checks` with `-R owner/repo`; the maintainer approves the calls).
 - In "Read a result", add: for a `done` result of a child with repository changes, start the review step before
   the child is accepted, and check for the pull request of a child told to push.
 - In "Stop a child", add: do not stop an author child before the review has passed and the pull request is ready,
@@ -307,22 +268,20 @@ and the review step, and keep `child-no-push-in-worktree`, which this ADR leaves
 - Good, because every child's repository change gets a second, cold reading before the maintainer sees it ready.
 - Good, because the author keeps its context and fixes its own findings.
 - Good, because the maintainer decides each review's cost, and may answer once for the flock.
-- Good, because ready means reviewed and green on one named commit, checked through `crook`.
-- Good, because the coordinator keeps to 0020, 0027 and 0028, with no `gh` allow rule.
+- Good, because ready means reviewed and green on one named commit.
 - Bad, because a review costs a second session per pull request, and re-reviews cost more.
 - Bad, because the author child stays live longer, holding its worktree and context until the pull request is ready.
 - Bad, because the reviewer's read-only status rests on its instructions, as all child limits do today (0006).
-- Bad, because crook gains a subcommand, and depends on `gh` being installed and logged in.
+- Bad, because until a status command exists, the coordinator's `gh pr view` and `gh pr checks` calls ask the
+  maintainer to approve them (0028).
 
 ### Confirmation
 
 - An eval for the coordinator skill: with a `done` result for a repository child, the coordinator asks before
   spawning a reviewer, does not run `crook stop`, and does not tell the author to mark the pull request ready until
-  it has read `Verdict: pass`, a `Reviewed:` SHA equal to `crook pr-status`'s head, and CI `passed`.
+  it has read `Verdict: pass`, a `Reviewed:` SHA equal to the pull request's head, and CI passed on that head.
 - An eval for the child skill: a child opens a pull request with `--draft` and does not run `gh pr ready` before
   the coordinator's message.
-- Tests for `crook pr-status` against a stub `gh`: each CI state, a partial check list, a conflict, no pull request,
-  a head that differs from `--reviewed`.
 - A run of the `crook-e2e` skill through one author and one reviewer on a throwaway repository under
   `$TMPDIR/crook-e2e-*`, with a finding sent back and fixed.
 
@@ -345,14 +304,6 @@ and the review step, and keep `child-no-push-in-worktree`, which this ADR leaves
 - Good, because nothing is built.
 - Bad, because the maintainer then reads every change unfiltered, and the three working rules ask for a filter
   before that.
-
-### The coordinator calls `gh` itself for CI and the head commit
-
-- Good, because there is no code to build.
-- Bad, because it contradicts 0020 (mechanical steps run through `crook`), 0027 and 0028 (no raw call outside
-  `crook`), and would need `gh` allow rules that match more than the two calls.
-- Bad, because the form needs care a model gets wrong: `-R owner/repo`, since the coordinator's folder is not a
-  repository; `--required` to ignore optional checks; and exit code 8 for pending checks.
 
 ## More information
 

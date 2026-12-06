@@ -1,13 +1,18 @@
 ---
 number: 3
-title: "A coordinator session delegates to child sessions"
+title: A coordinator session delegates to child sessions
 status: accepted
 date: 2026-11-26
 decision-makers:
 - maintainer
+links:
+- target: 33
+  kind: amendedby
 ---
 
 # A coordinator session delegates to child sessions
+
+Amended by [0033](0033-adversarial-review-and-draft-pull-requests-for-child-changes.md): a child's repository changes get an adversarial review before its draft pull request is marked ready.
 
 ## Context and problem statement
 

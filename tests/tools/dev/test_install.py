@@ -14,7 +14,7 @@ from toolr.utils.command import CommandError
 import tools.dev
 from tools.dev import install
 
-VERSION = "0.1.0-rc.2.dev5"
+VERSION = "0.1.0-rc.2.dev.5"
 TOOL = "packslip:github.com/s0undt3ch/shepherds-crook"
 
 

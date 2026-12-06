@@ -92,14 +92,18 @@ def _parse_release_version(raw: str) -> Version:
 
 
 def _cargo_version(version: Version) -> str:
-    """Render ``version`` in the SemVer form ``Cargo.toml`` needs: ``1.0.0rc2.dev3`` is ``1.0.0-rc.2.dev3``."""
+    """Render ``version`` in the SemVer form ``Cargo.toml`` needs: ``1.0.0rc2.dev3`` is ``1.0.0-rc.2.dev.3``.
+
+    The dev number is its own identifier: SemVer compares ``dev.100`` as a number, but ``dev100`` as text,
+    below ``dev92``.
+    """
     rendered = ".".join(str(part) for part in version.release)
     identifiers: list[str] = []
     if version.pre is not None:
         letter, number = version.pre
         identifiers += [_CARGO_PRE_RELEASE[letter], str(number)]
     if version.dev is not None:
-        identifiers.append(f"dev{version.dev}")
+        identifiers += ["dev", str(version.dev)]
     if identifiers:
         rendered += "-" + ".".join(identifiers)
     if version.local is not None:
@@ -110,7 +114,7 @@ def _cargo_version(version: Version) -> str:
 def _next_dev_version(tag: Version, count: int, sha: str | None = None) -> Version:
     """Return the dev version ``count`` commits after release ``tag``.
 
-    After a final release ``X.Y.Z`` the dev version is ``X.Y.(Z+1).devN``;
+    After a final release ``X.Y.Z`` the dev version is ``X.Y.(Z+1).devN`` (Cargo form ``X.Y.(Z+1)-dev.N``);
     after a pre-release ``X.Y.Z{a,b,rc}K`` it is ``X.Y.Z{a,b,rc}(K+1).devN``.
     Either way it sorts above the tag and below the next release.
     """

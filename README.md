@@ -41,13 +41,13 @@ mise exec -- toolr dev install
 Drop the `mise exec --` when mise is active in your shell.
 
 `toolr dev install` builds the release binary, lays it out with the plugin and the mod as a release archive does,
-and installs it as a mise version of the same tool, such as `0.1.0-rc.2.dev91`. Then it runs `crook setup` and
+and installs it as a mise version of the same tool, such as `0.1.0-rc.2.dev.91`. Then it runs `crook setup` and
 `crook doctor`. To update, pull and run it again. Running it twice at the same commit replaces that version's
 install, so an edit to a tracked file ships without a commit. A new file under `plugin/` or `mod/` ships only once
 it is `git add`ed, because the install takes the files git tracks.
 
 crook compares versions as semantic versions, so a dev version sorts above the release it counts from, and above
-the next one too: `0.1.0-rc.2.dev91` is newer than `0.1.0-rc.2`. A release's `crook setup` after a dev install
+the next one too: `0.1.0-rc.2.dev.91` is newer than `0.1.0-rc.2`. A release's `crook setup` after a dev install
 therefore refuses to replace the newer mod and leaves `current` alone. To go back to a release:
 
 ```sh
@@ -55,6 +55,19 @@ mise use -g packslip:github.com/s0undt3ch/shepherds-crook@0.1.0-rc.1
 rm -rf ~/.config/herdr-app/mods/crook ~/.local/share/crook/current
 crook setup
 ```
+
+The commit count is its own dotted number (`dev.91`), so `dev.100` sorts above `dev.99`. Before that, builds were
+stamped `dev91`, one text identifier, and semantic-version order put `dev140` below `dev92`. A build in the new form
+sorts below any `dev<N>` install of the same release, so `crook setup` refuses to replace that mod. If you installed
+one, remove it once, with the same steps as the way back above, then install again:
+
+```sh
+mise uninstall packslip:github.com/s0undt3ch/shepherds-crook@0.1.0-rc.2.dev92
+rm -rf ~/.config/herdr-app/mods/crook ~/.local/share/crook/current
+toolr dev install
+```
+
+Use your own old version in the first line. The installs list with `mise ls`.
 
 To open the crook dialog from a key, bind the mod in herdr-app's `keys.json`. Pick a key that no program needs:
 

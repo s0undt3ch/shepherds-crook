@@ -110,6 +110,12 @@ fn semver_precedence_orders_releases_and_pre_releases() {
         "0.1.0-rc.2",
         "0.1.0-rc.10",
         "0.1.0-rc.10.1",
+        "0.1.0-rc.10.dev.9",
+        "0.1.0-rc.10.dev.10",
+        "0.1.0-rc.10.dev.99",
+        "0.1.0-rc.10.dev.100",
+        "0.1.0-rc.10.dev.140",
+        "0.1.0-rc.10.dev140",
         "0.1.0-rcx",
         "0.1.0",
         "0.1.1-rc.1",
@@ -132,6 +138,20 @@ fn semver_precedence_orders_releases_and_pre_releases() {
         }
         assert_eq!(compare_versions(lo, lo), Some(Ordering::Equal), "{lo}");
     }
+}
+
+/// The old dev stamp (`dev92`) is one text identifier, so `dev140` sorts below it, and a build in
+/// the new form (`dev.140`) sorts below both. Why `toolr dev install` stamps `dev.N` now.
+#[test]
+fn a_dev_count_glued_to_dev_compares_as_text_and_a_dotted_one_as_a_number() {
+    let old = ("0.1.0-rc.2.dev140", "0.1.0-rc.2.dev92");
+    assert_eq!(compare_versions(old.0, old.1), Some(Ordering::Less));
+    let new = ("0.1.0-rc.2.dev.140", "0.1.0-rc.2.dev.92");
+    assert_eq!(compare_versions(new.0, new.1), Some(Ordering::Greater));
+    assert_eq!(
+        compare_versions("0.1.0-rc.2.dev.140", old.0),
+        Some(Ordering::Less)
+    );
 }
 
 #[test]

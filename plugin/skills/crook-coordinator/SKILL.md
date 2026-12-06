@@ -32,9 +32,11 @@ Below, the examples are shortened to `crook <subcommand>`. Always write the quot
 Other rules about commands:
 
 - Read files with the Read tool, and write or change them with the Write and Edit tools. Never use `cat`, `echo`,
-  `tee` or a heredoc in Bash for that: only those tools, and crook calls, run without asking the maintainer.
-- Look around with the Glob and Grep tools, not `ls`, `find` or `grep` in Bash. A job on a repository needs no
-  reading of its code first: the child reads it.
+  `tee` or a heredoc in Bash for that.
+- Look around with the Glob and Grep tools when you have them. Claude Code leaves them out by default on macOS,
+  Linux and WSL. Then use `ls`, `find` and `grep` in Bash: each as its own command, with every pattern in quotes, and
+  never with `-exec`, `-delete` or `-fprint`, which ask the maintainer. A job on a repository needs no reading of
+  its code first: the child reads it.
 - Never call `hc` yourself. Talk to a child with `crook send` and look at its screen with `crook read`. They reach
   only this flock's live children, and `crook send` never types into a dialog that belongs to the maintainer.
   crook owns launching and ending sessions.
@@ -83,9 +85,9 @@ On a new flock, plan before you spawn anything.
 5. Use `--repo` only for a child that changes a repository. Research and writing run in the flock's folder.
 6. When a child changes a repository the flock lists (a `crook:` repository line, or `repos` in
    `crook status <slug> --json`), spawn it with that `--repo` and do not ask the maintainer for the path.
-7. When the maintainer names a repository the flock does not list, find it with the Glob tool, then ask whether
-   to add it to the flock. Run `crook edit <slug> --add-repo <path>` only after a yes that the maintainer typed in
-   your own pane. Spawn with that `--repo` afterwards.
+7. When the maintainer names a repository the flock does not list, find it with the Glob tool, or with `find`
+   when you have no Glob, then ask whether to add it to the flock. Run `crook edit <slug> --add-repo <path>` only
+   after a yes that the maintainer typed in your own pane. Spawn with that `--repo` afterwards.
 
 ## Write a brief
 

@@ -51,8 +51,8 @@ Chosen option: the first. Every point below is a rule.
 
 - `crook open` renames `<notes folder>/README.md` to `FLOCK.md` when `README.md` exists and `FLOCK.md` does not.
   The notes folder is the one `flock.notes_folder(&setup.config)` gives, so a set `notes_root` works. The rename
-  runs after the closed-flock check (`src/cmd/open.rs:15`) and before the early return for an already-open flock
-  (`src/cmd/open.rs:34-51`). A flock with a live coordinator migrates too, and a fresh launch sees only the new
+  runs after the closed-flock check (`src/cmd/open.rs:16-20`) and before the early return for an already-open flock
+  (`src/cmd/open.rs:35-51`). A flock with a live coordinator migrates too, and a fresh launch sees only the new
   name. It is a plain file rename; crook still runs no git in the notes root ([0004](0004-flock-storage-location.md)),
   and the user's repository shows a rename to commit.
 - A coordinator started under the old crook keeps the old skill and the old write rule. It may write `README.md`

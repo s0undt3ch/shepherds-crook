@@ -462,8 +462,9 @@ pub fn retire_worktree(ctx: &Ctx, io: &mut Io, child: &Child) {
             reasons.join("; ")
         )),
         Err(e) => io.warn(format!(
-            "kept worktree {}: could not check it: {e}",
-            child.folder.display()
+            "kept worktree {}: could not check it: {}",
+            child.folder.display(),
+            git::one_line(&e.to_string())
         )),
     }
 }

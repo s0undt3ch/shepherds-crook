@@ -440,27 +440,735 @@ fn untracked_files_are_seen_even_with_show_untracked_files_off() {
 }
 
 #[test]
-fn ignored_files_keep_the_worktree_and_are_named() {
+fn ignored_files_do_not_keep_the_worktree() {
     let repo = Repo::new();
-    commit(&repo.root, ".gitignore", "*.env\n");
+    commit(&repo.root, ".gitignore", "*.env\n__pycache__/\n");
     let wt = repo.add("fix");
     std::fs::write(wt.path.join("keys.env"), "secret\n").expect("write");
-    assert_eq!(kept(&repo, &wt), ["ignored files present: keys.env"]);
-    assert!(wt.path.join("keys.env").exists());
+    std::fs::create_dir(wt.path.join("__pycache__")).expect("mkdir");
+    std::fs::write(wt.path.join("__pycache__/a.pyc"), "x").expect("write");
+    assert_eq!(
+        remove_worktree(&RealRunner, &repo.root, &wt).expect("runs"),
+        Removal::Removed
+    );
+    assert!(!wt.path.exists());
 }
 
 #[test]
-fn many_ignored_files_are_named_three_at_a_time_with_a_count() {
+fn files_ignored_by_info_exclude_or_the_global_file_do_not_keep_it_either() {
     let repo = Repo::new();
-    commit(&repo.root, ".gitignore", "*.env\n");
     let wt = repo.add("fix");
-    for i in 1..=5 {
-        std::fs::write(wt.path.join(format!("k{i}.env")), "s\n").expect("write");
+    let git_dir = PathBuf::from(raw(&repo.root, &["rev-parse", "--absolute-git-dir"]));
+    std::fs::write(git_dir.join("info/exclude"), "*.log\n").expect("write");
+    std::fs::write(git_dir.join("no-excludes"), "*.tmp\n").expect("write");
+    std::fs::write(wt.path.join("a.log"), "x").expect("write");
+    std::fs::write(wt.path.join("b.tmp"), "x").expect("write");
+    assert_eq!(
+        remove_worktree(&RealRunner, &repo.root, &wt).expect("runs"),
+        Removal::Removed
+    );
+}
+
+#[test]
+fn an_ignored_file_neither_adds_a_reason_nor_hides_an_untracked_one() {
+    let repo = Repo::new();
+    commit(&repo.root, ".gitignore", "build/\n");
+    let wt = repo.add("fix");
+    std::fs::create_dir_all(wt.path.join("d/build")).expect("mkdir");
+    std::fs::write(wt.path.join("d/build/o"), "x").expect("write");
+    // Alone in its folder, the ignored file is deleted with the worktree.
+    let alone = repo.add("alone");
+    std::fs::create_dir_all(alone.path.join("d/build")).expect("mkdir");
+    std::fs::write(alone.path.join("d/build/o"), "x").expect("write");
+    assert_eq!(
+        remove_worktree(&RealRunner, &repo.root, &alone).expect("runs"),
+        Removal::Removed
+    );
+    std::fs::write(wt.path.join("d/a.txt"), "x").expect("write");
+    assert_eq!(kept(&repo, &wt), ["it has untracked files"]);
+}
+
+#[test]
+fn an_untracked_nested_repository_is_an_untracked_file() {
+    let repo = Repo::new();
+    let wt = repo.add("fix");
+    raw(&wt.path, &["init", "-q", "-b", "main", "n"]);
+    assert_eq!(kept(&repo, &wt), ["it has untracked files"]);
+}
+
+/// A nested repository under an ignored `vendor/`, where git itself does not look.
+struct Vendor {
+    repo: Repo,
+    wt: Worktree,
+    origin: PathBuf,
+}
+
+impl Vendor {
+    fn new() -> Vendor {
+        let repo = Repo::new();
+        commit(&repo.root, ".gitignore", "vendor/\n");
+        let origin = repo.with_remote();
+        raw(&repo.root, &["push", "-q", "origin", "main"]);
+        let wt = repo.add("fix");
+        Vendor { repo, wt, origin }
+    }
+
+    /// A clone of the remote at `vendor/<name>`, with an identity set.
+    fn clone(&self, name: &str) -> PathBuf {
+        let dest = self.wt.path.join("vendor").join(name);
+        std::fs::create_dir_all(dest.parent().expect("parent")).expect("mkdir");
+        raw(
+            &self.wt.path,
+            &[
+                "clone",
+                "-q",
+                self.origin.to_str().expect("utf8"),
+                dest.to_str().expect("utf8"),
+            ],
+        );
+        identify(&dest);
+        dest
+    }
+
+    fn init(&self, name: &str) -> PathBuf {
+        let dest = self.wt.path.join("vendor").join(name);
+        std::fs::create_dir_all(&dest).expect("mkdir");
+        raw(&dest, &["init", "-q", "-b", "main"]);
+        identify(&dest);
+        dest
+    }
+
+    fn reasons(&self) -> Vec<String> {
+        match remove_worktree(&RealRunner, &self.repo.root, &self.wt).expect("runs") {
+            Removal::Kept(reasons) => reasons,
+            Removal::Removed => Vec::new(),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+}
+
+fn identify(repo: &Path) {
+    for (k, v) in [
+        ("user.name", "Crook Test"),
+        ("user.email", "crook@example.invalid"),
+        ("commit.gpgsign", "false"),
+    ] {
+        raw(repo, &["config", k, v]);
+    }
+}
+
+const CHANGES: &str = "nested repository vendor/x has uncommitted changes or a stash";
+const COMMITS: &str = "nested repository vendor/x has commits on no remote branch";
+
+#[test]
+fn git_looks_nowhere_inside_the_ignored_folder_but_crook_does() {
+    let v = Vendor::new();
+    let x = v.clone("x");
+    commit(&x, "local.txt", "unpushed\n");
+    assert_eq!(raw(&v.wt.path, &["status", "--porcelain"]), "");
+    assert_eq!(v.reasons(), [COMMITS]);
+    assert!(x.exists());
+}
+
+#[test]
+fn a_clean_clone_does_not_keep_the_worktree() {
+    let v = Vendor::new();
+    v.clone("x");
+    assert_eq!(v.reasons(), Vec::<String>::new());
+    assert!(!v.wt.path.exists());
+}
+
+#[test]
+fn a_clone_with_a_modified_tracked_file_keeps_it() {
+    let v = Vendor::new();
+    std::fs::write(v.clone("x").join("a.txt"), "changed\n").expect("write");
+    assert_eq!(v.reasons(), [CHANGES]);
+}
+
+#[test]
+fn a_clone_with_an_untracked_file_keeps_it() {
+    let v = Vendor::new();
+    std::fs::write(v.clone("x").join("new.txt"), "x\n").expect("write");
+    assert_eq!(v.reasons(), [CHANGES]);
+}
+
+#[test]
+fn a_bare_git_init_holds_nothing_and_its_unborn_head_skips_the_head_test() {
+    let v = Vendor::new();
+    v.init("x");
+    assert_eq!(v.reasons(), Vec::<String>::new());
+}
+
+#[test]
+fn a_git_init_with_a_commit_and_no_remote_keeps_it() {
+    let v = Vendor::new();
+    commit(&v.init("x"), "f.txt", "one\n");
+    assert_eq!(v.reasons(), [COMMITS]);
+}
+
+#[test]
+fn a_detached_head_with_a_new_commit_keeps_it() {
+    let v = Vendor::new();
+    let x = v.clone("x");
+    raw(&x, &["checkout", "-q", "--detach"]);
+    commit(&x, "f.txt", "lost\n");
+    // The branch tip is pushed; only the HEAD test sees the commit.
+    assert_eq!(
+        raw(&x, &["rev-list", "--branches", "--not", "--remotes", "-n1"]),
+        ""
+    );
+    assert_eq!(v.reasons(), [COMMITS]);
+}
+
+#[test]
+fn a_clone_with_only_a_stash_keeps_it() {
+    let v = Vendor::new();
+    let x = v.clone("x");
+    std::fs::write(x.join("a.txt"), "stashed\n").expect("write");
+    raw(&x, &["stash", "-q"]);
+    assert_eq!(raw(&x, &["status", "--porcelain"]), "");
+    assert_eq!(v.reasons(), [CHANGES]);
+}
+
+#[test]
+fn a_branch_at_a_pushed_commit_does_not_keep_it() {
+    let v = Vendor::new();
+    let x = v.clone("x");
+    raw(&x, &["branch", "topic"]);
+    assert_eq!(v.reasons(), Vec::<String>::new());
+}
+
+#[test]
+fn a_branch_pushed_then_deleted_on_the_remote_and_pruned_keeps_it() {
+    let v = Vendor::new();
+    let x = v.clone("x");
+    raw(&x, &["checkout", "-q", "-b", "topic"]);
+    commit(&x, "t.txt", "t\n");
+    raw(&x, &["push", "-q", "origin", "topic"]);
+    raw(&v.origin, &["branch", "-D", "topic"]);
+    raw(&x, &["fetch", "-q", "--prune"]);
+    assert_eq!(v.reasons(), [COMMITS]);
+}
+
+#[test]
+fn a_file_ignored_inside_the_clone_does_not_keep_it() {
+    let v = Vendor::new();
+    let x = v.clone("x");
+    commit(&x, ".gitignore", "*.o\n");
+    raw(&x, &["push", "-q", "origin", "main"]);
+    std::fs::write(x.join("a.o"), "x").expect("write");
+    assert_eq!(v.reasons(), Vec::<String>::new());
+}
+
+#[test]
+fn changes_and_an_unpushed_commit_give_the_changes_reason_alone() {
+    let v = Vendor::new();
+    let x = v.clone("x");
+    commit(&x, "local.txt", "unpushed\n");
+    std::fs::write(x.join("a.txt"), "changed\n").expect("write");
+    assert_eq!(v.reasons(), [CHANGES]);
+}
+
+#[test]
+fn a_symlink_to_a_repository_is_not_followed() {
+    let v = Vendor::new();
+    let outside = v.repo.root.parent().expect("parent").join("outside");
+    raw(
+        v.repo.root.parent().expect("parent"),
+        &[
+            "clone",
+            "-q",
+            v.origin.to_str().expect("utf8"),
+            outside.to_str().expect("utf8"),
+        ],
+    );
+    identify(&outside);
+    commit(&outside, "local.txt", "unpushed\n");
+    std::fs::create_dir_all(v.wt.path.join("vendor")).expect("mkdir");
+    std::os::unix::fs::symlink(&outside, v.wt.path.join("vendor/link")).expect("link");
+    assert_eq!(v.reasons(), Vec::<String>::new());
+    assert!(outside.join("local.txt").exists(), "only the link went");
+}
+
+#[test]
+fn a_symlink_named_dot_git_marks_a_repository_and_its_tests_run() {
+    let v = Vendor::new();
+    let x = v.clone("x");
+    let elsewhere = v.repo.root.parent().expect("parent").join("gitdir");
+    std::fs::rename(x.join(".git"), &elsewhere).expect("move");
+    std::os::unix::fs::symlink(&elsewhere, x.join(".git")).expect("link");
+    std::fs::write(x.join("a.txt"), "changed\n").expect("write");
+    assert_eq!(v.reasons(), [CHANGES]);
+}
+
+#[test]
+fn a_dot_git_is_never_entered() {
+    let v = Vendor::new();
+    let x = v.clone("x");
+    let hidden = x.join(".git/hidden");
+    raw(
+        &x,
+        &[
+            "clone",
+            "-q",
+            v.origin.to_str().expect("utf8"),
+            hidden.to_str().expect("utf8"),
+        ],
+    );
+    identify(&hidden);
+    commit(&hidden, "local.txt", "unpushed\n");
+    assert_eq!(v.reasons(), Vec::<String>::new());
+}
+
+#[test]
+fn the_walk_stops_at_the_first_repository_on_a_path() {
+    let v = Vendor::new();
+    let x = v.clone("x");
+    let inner = x.join("in");
+    raw(
+        &x,
+        &[
+            "clone",
+            "-q",
+            v.origin.to_str().expect("utf8"),
+            inner.to_str().expect("utf8"),
+        ],
+    );
+    identify(&inner);
+    commit(&inner, "local.txt", "unpushed\n");
+    std::fs::write(x.join(".git/info/exclude"), "in/\n").expect("write");
+    assert_eq!(v.reasons(), Vec::<String>::new());
+}
+
+#[test]
+fn a_linked_worktree_under_the_worktree_is_found_by_its_dot_git_file() {
+    let v = Vendor::new();
+    let at = v.wt.path.join("vendor/x");
+    std::fs::create_dir_all(at.parent().expect("parent")).expect("mkdir");
+    raw(
+        &v.repo.root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "linked",
+            at.to_str().expect("utf8"),
+        ],
+    );
+    assert!(at.join(".git").is_file());
+    commit(&at, "local.txt", "unpushed\n");
+    assert_eq!(v.reasons(), [COMMITS]);
+}
+
+#[test]
+fn a_submodule_is_skipped_by_the_walk_and_git_flags_it() {
+    let v = Vendor::new();
+    let sub = v.repo.root.parent().expect("parent").join("sub");
+    raw(
+        v.repo.root.parent().expect("parent"),
+        &["init", "-q", "-b", "main", sub.to_str().expect("utf8")],
+    );
+    identify(&sub);
+    commit(&sub, "s.txt", "s\n");
+    let add = |cwd: &Path, args: &[&str]| {
+        let mut all = vec!["-c", "protocol.file.allow=always"];
+        all.extend_from_slice(args);
+        raw(cwd, &all);
+    };
+    add(
+        &v.repo.root,
+        &["submodule", "add", "-q", sub.to_str().expect("utf8"), "lib"],
+    );
+    raw(&v.repo.root, &["commit", "-q", "-m", "submodule"]);
+    let wt = v.repo.add("sm");
+    add(&wt.path, &["submodule", "update", "--init", "-q"]);
+    identify(&wt.path.join("lib"));
+    commit(&wt.path.join("lib"), "n.txt", "unpushed\n");
+    let reasons = kept(&v.repo, &wt);
+    assert_eq!(reasons, ["it has uncommitted changes"]);
+}
+
+#[test]
+fn a_clean_initialised_submodule_is_kept_with_gits_own_message() {
+    let v = Vendor::new();
+    let sub = v.repo.root.parent().expect("parent").join("sub");
+    raw(
+        v.repo.root.parent().expect("parent"),
+        &["init", "-q", "-b", "main", sub.to_str().expect("utf8")],
+    );
+    identify(&sub);
+    commit(&sub, "s.txt", "s\n");
+    raw(
+        &v.repo.root,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            sub.to_str().expect("utf8"),
+            "lib",
+        ],
+    );
+    raw(&v.repo.root, &["commit", "-q", "-m", "submodule"]);
+    let wt = v.repo.add("sm");
+    raw(
+        &wt.path,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "update",
+            "--init",
+            "-q",
+        ],
+    );
+    let reasons = kept(&v.repo, &wt);
+    assert_eq!(reasons.len(), 1);
+    assert!(reasons[0].contains("submodules"), "{reasons:?}");
+}
+
+#[test]
+fn repositories_are_listed_sorted_by_relative_path_in_bytes() {
+    let v = Vendor::new();
+    // `m-a` sorts before `m/b` by bytes, though the walk enters `m` first.
+    for name in ["m/b", "m-a"] {
+        std::fs::write(v.clone(name).join("a.txt"), "changed\n").expect("write");
     }
     assert_eq!(
-        kept(&repo, &wt),
-        ["ignored files present: k1.env, k2.env, k3.env (+2 more)"]
+        v.reasons(),
+        [
+            "nested repository vendor/m-a has uncommitted changes or a stash",
+            "nested repository vendor/m/b has uncommitted changes or a stash",
+        ]
     );
+}
+
+#[test]
+fn more_than_three_reasons_name_three_and_count_the_rest() {
+    let v = Vendor::new();
+    for name in ["a", "b", "d", "e", "f"] {
+        std::fs::write(v.clone(name).join("a.txt"), "changed\n").expect("write");
+    }
+    v.clone("c");
+    // A directory that cannot be read counts like any other reason, and a clean clone does not count.
+    let locked = v.wt.path.join("vendor/z-locked");
+    std::fs::create_dir(&locked).expect("mkdir");
+    let reasons = v.reasons();
+    assert_eq!(
+        reasons,
+        [
+            "nested repository vendor/a has uncommitted changes or a stash",
+            "nested repository vendor/b has uncommitted changes or a stash",
+            "nested repository vendor/d has uncommitted changes or a stash",
+            "and 2 more nested repositories",
+        ]
+    );
+}
+
+#[test]
+fn a_clean_clone_and_an_unreadable_folder_count_correctly() {
+    if is_superuser() {
+        return;
+    }
+    let v = Vendor::new();
+    std::fs::write(v.clone("a").join("a.txt"), "changed\n").expect("write");
+    v.clone("b");
+    let locked = v.wt.path.join("vendor/c");
+    std::fs::create_dir(&locked).expect("mkdir");
+    std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o000))
+        .expect("chmod");
+    let reasons = v.reasons();
+    std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("chmod");
+    assert_eq!(reasons.len(), 2, "{reasons:?}");
+    assert_eq!(
+        reasons[0],
+        "nested repository vendor/a has uncommitted changes or a stash"
+    );
+    assert!(
+        reasons[1].starts_with("nested repository vendor/c could not be checked: "),
+        "{reasons:?}"
+    );
+    assert!(!reasons[1].contains('\n'));
+}
+
+/// A superuser ignores file modes, so a test that locks a folder cannot run.
+fn is_superuser() -> bool {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let locked = dir.path().join("l");
+    std::fs::create_dir(&locked).expect("mkdir");
+    std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o000))
+        .expect("chmod");
+    let readable = std::fs::read_dir(&locked).is_ok();
+    std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("chmod");
+    readable
+}
+
+#[test]
+fn a_damaged_dot_git_is_kept_as_could_not_be_checked() {
+    type Damage = (&'static str, fn(&Path));
+    let cases: [Damage; 5] = [
+        ("a .git file holding garbage", |at| {
+            std::fs::write(at.join(".git"), "garbage\n").expect("write");
+        }),
+        ("a .git file pointing nowhere", |at| {
+            std::fs::write(at.join(".git"), "gitdir: /nonexistent/nowhere\n").expect("write");
+        }),
+        ("an empty .git folder", |at| {
+            std::fs::create_dir(at.join(".git")).expect("mkdir");
+        }),
+        ("a .git folder with HEAD deleted", |at| {
+            raw(at, &["init", "-q", "-b", "main"]);
+            commit_here(at);
+            std::fs::remove_file(at.join(".git/HEAD")).expect("rm");
+        }),
+        ("a .git symlink to nothing", |at| {
+            std::os::unix::fs::symlink("/nonexistent/nowhere", at.join(".git")).expect("link");
+        }),
+    ];
+    for (what, make) in cases {
+        let v = Vendor::new();
+        let at = v.wt.path.join("vendor/x");
+        std::fs::create_dir_all(&at).expect("mkdir");
+        make(&at);
+        let reasons = v.reasons();
+        assert_eq!(reasons.len(), 1, "{what}: {reasons:?}");
+        assert!(
+            reasons[0].starts_with("nested repository vendor/x could not be checked: "),
+            "{what}: {reasons:?}"
+        );
+        assert!(v.wt.path.exists(), "{what}");
+    }
+}
+
+fn commit_here(at: &Path) {
+    identify(at);
+    commit(at, "f.txt", "one\n");
+}
+
+#[test]
+fn an_unreadable_directory_keeps_the_worktree() {
+    if is_superuser() {
+        return;
+    }
+    let v = Vendor::new();
+    let locked = v.wt.path.join("vendor/locked");
+    std::fs::create_dir_all(&locked).expect("mkdir");
+    std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o000))
+        .expect("chmod");
+    let reasons = v.reasons();
+    std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("chmod");
+    assert_eq!(reasons.len(), 1, "{reasons:?}");
+    assert!(
+        reasons[0].starts_with("nested repository vendor/locked could not be checked: "),
+        "{reasons:?}"
+    );
+}
+
+#[test]
+fn a_failing_git_call_inside_a_repository_keeps_the_worktree() {
+    let v = Vendor::new();
+    let x = v.clone("x");
+    // The index is damaged, so `git status` exits non-zero.
+    std::fs::write(x.join(".git/index"), "garbage").expect("write");
+    let reasons = v.reasons();
+    assert_eq!(reasons.len(), 1, "{reasons:?}");
+    assert!(
+        reasons[0].starts_with("nested repository vendor/x could not be checked: "),
+        "{reasons:?}"
+    );
+    assert!(!reasons[0].contains('\n'));
+}
+
+#[test]
+fn a_newline_in_a_path_becomes_a_space() {
+    let v = Vendor::new();
+    std::fs::write(v.clone("a\nb").join("a.txt"), "changed\n").expect("write");
+    assert_eq!(
+        v.reasons(),
+        ["nested repository vendor/a b has uncommitted changes or a stash"]
+    );
+}
+
+#[test]
+fn gits_two_line_locked_worktree_message_becomes_one_line() {
+    let repo = Repo::new();
+    let wt = repo.add("fix");
+    raw(
+        &repo.root,
+        &[
+            "worktree",
+            "lock",
+            "--reason",
+            "in use",
+            wt.path.to_str().expect("utf8"),
+        ],
+    );
+    let reasons = kept(&repo, &wt);
+    assert_eq!(reasons.len(), 1);
+    assert!(!reasons[0].contains('\n'), "{reasons:?}");
+    assert!(
+        reasons[0].contains("locked") && reasons[0].contains("in use"),
+        "{reasons:?}"
+    );
+}
+
+#[test]
+fn one_line_trims_and_flattens() {
+    assert_eq!(one_line("  a\nb\r\nc\n"), "a b  c");
+}
+
+/// A script that records that it ran.
+fn tripwire(dir: &Path, name: &str) -> (PathBuf, PathBuf) {
+    let flag = dir.join(format!("{name}.ran"));
+    let script = dir.join(format!("{name}.sh"));
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\ntouch '{}'\ncat\n", flag.display()),
+    )
+    .expect("write");
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("chmod");
+    (script, flag)
+}
+
+/// Plain git runs the script, which proves the test could fail; crook's removal does not.
+fn assert_tripwire_closed(v: &Vendor, flag: &Path, plain_git_runs_it: &dyn Fn()) {
+    plain_git_runs_it();
+    assert!(flag.exists(), "plain git should run the script");
+    std::fs::remove_file(flag).expect("rm");
+    let _ = v.reasons();
+    assert!(!flag.exists(), "crook ran a command from the config");
+}
+
+#[test]
+fn core_fsmonitor_in_a_nested_repository_or_the_worktree_does_not_run() {
+    let v = Vendor::new();
+    let scripts = tempfile::tempdir().expect("tempdir");
+    let (script, flag) = tripwire(scripts.path(), "fsm");
+    let x = v.clone("x");
+    std::fs::write(x.join("a.txt"), "changed\n").expect("write");
+    raw(
+        &x,
+        &["config", "core.fsmonitor", script.to_str().expect("utf8")],
+    );
+    // The shared config reaches the worktree and its `git worktree remove`; the worktree's own config too.
+    raw(
+        &v.repo.root,
+        &["config", "core.fsmonitor", script.to_str().expect("utf8")],
+    );
+    raw(
+        &v.repo.root,
+        &["config", "extensions.worktreeConfig", "true"],
+    );
+    raw(
+        &v.wt.path,
+        &[
+            "config",
+            "--worktree",
+            "core.fsmonitor",
+            script.to_str().expect("utf8"),
+        ],
+    );
+    assert_tripwire_closed(&v, &flag, &|| {
+        raw(&x, &["status", "--porcelain"]);
+    });
+    // The same for the worktree's own status.
+    raw(&v.wt.path, &["status", "--porcelain"]);
+    assert!(flag.exists());
+    std::fs::remove_file(&flag).expect("rm");
+    std::fs::write(x.join("a.txt"), "one\n").expect("write");
+    assert_eq!(
+        v.reasons(),
+        Vec::<String>::new(),
+        "clean now, and removable"
+    );
+    assert!(!flag.exists(), "git worktree remove ran the fsmonitor");
+}
+
+#[test]
+fn a_filter_clean_command_does_not_run_during_status() {
+    for via in ["tracked .gitattributes", ".git/info/attributes"] {
+        let v = Vendor::new();
+        let scripts = tempfile::tempdir().expect("tempdir");
+        let (script, flag) = tripwire(scripts.path(), "filter");
+        let git_dir = PathBuf::from(raw(&v.repo.root, &["rev-parse", "--absolute-git-dir"]));
+        if via == ".git/info/attributes" {
+            std::fs::write(git_dir.join("info/attributes"), "*.txt filter=evil\n").expect("write");
+        } else {
+            commit(&v.repo.root, ".gitattributes", "*.txt filter=evil\n");
+        }
+        raw(
+            &v.repo.root,
+            &[
+                "config",
+                "filter.evil.clean",
+                script.to_str().expect("utf8"),
+            ],
+        );
+        let wt = v.repo.add(&format!("f{}", via.len()));
+        // Same size as the committed `one`, so git has to run the clean filter to compare the content.
+        std::fs::write(wt.path.join("a.txt"), "two\n").expect("write");
+        assert_eq!(
+            raw(&wt.path, &["status", "--porcelain"]),
+            "M a.txt",
+            "{via}"
+        );
+        assert!(flag.exists(), "{via}: plain git should run the filter");
+        std::fs::remove_file(&flag).expect("rm");
+        assert_eq!(kept(&v.repo, &wt), ["it has uncommitted changes"], "{via}");
+        assert!(!flag.exists(), "{via}: crook ran a filter");
+    }
+}
+
+#[test]
+fn other_commands_that_config_names_do_not_run() {
+    let v = Vendor::new();
+    let scripts = tempfile::tempdir().expect("tempdir");
+    let (script, flag) = tripwire(scripts.path(), "any");
+    let s = script.to_str().expect("utf8");
+    let hooks = scripts.path().join("hooks");
+    std::fs::create_dir(&hooks).expect("mkdir");
+    for hook in [
+        "post-checkout",
+        "reference-transaction",
+        "pre-auto-gc",
+        "post-index-change",
+    ] {
+        std::fs::copy(&script, hooks.join(hook)).expect("copy");
+    }
+    let included = scripts.path().join("inc.cfg");
+    std::fs::write(&included, format!("[core]\n\tfsmonitor = {s}\n")).expect("write");
+    let x = v.clone("x");
+    std::fs::write(x.join("a.txt"), "changed\n").expect("write");
+    for config in [&v.repo.root, &x] {
+        for (k, val) in [
+            ("core.hooksPath", hooks.to_str().expect("utf8")),
+            ("diff.external", s),
+            ("core.sshCommand", s),
+            ("core.pager", s),
+            ("core.editor", s),
+            ("credential.helper", s),
+            ("gpg.program", s),
+            ("core.askPass", s),
+            ("diff.td.textconv", s),
+            ("include.path", included.to_str().expect("utf8")),
+        ] {
+            raw(config, &["config", k, val]);
+        }
+    }
+    std::fs::write(
+        PathBuf::from(raw(&x, &["rev-parse", "--absolute-git-dir"])).join("info/attributes"),
+        "* diff=td\n",
+    )
+    .expect("write");
+    let reasons = v.reasons();
+    assert_eq!(reasons, [CHANGES]);
+    assert!(!flag.exists(), "crook ran a command from the config");
 }
 
 #[test]
@@ -497,11 +1205,19 @@ fn removal_never_passes_force() {
     let removes: Vec<_> = calls
         .iter()
         .filter(|c| {
-            c.args.first().map(String::as_str) == Some("worktree")
-                && c.args.get(1).map(String::as_str) == Some("remove")
+            c.args
+                .windows(2)
+                .any(|w| w[0] == "worktree" && w[1] == "remove")
         })
         .collect();
     assert_eq!(removes.len(), 1);
+    // Every call on the worktree or its repository carries the guards (ADR 0034).
+    for call in calls.iter() {
+        assert!(
+            call.args.iter().any(|a| a == "core.fsmonitor=false"),
+            "{call:?}"
+        );
+    }
     for call in calls.iter() {
         assert!(
             !call

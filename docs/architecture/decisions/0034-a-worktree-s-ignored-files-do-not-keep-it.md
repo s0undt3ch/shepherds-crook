@@ -242,7 +242,7 @@ list. This removes the case at its source; the check above catches the child tha
 
 - `src/git.rs`, `removal_blockers`:
   - Remove `--ignored=matching` from the `git status` call.
-  - Remove the `!l.starts_with("!!")` condition from the "uncommitted changes" test (line 186).
+  - Remove the `!l.starts_with("!!")` condition from the "uncommitted changes" test (line 185).
   - Remove the `!!` reason (lines 192 to 195), the `ignored_reason` function and `NAMED_IGNORED`.
   - Fix its doc comment, which names ignored files. The doc comment of `remove_worktree` is already true.
   - Add `-c core.fsmonitor=false` to its `git status` call, and to every git call of the nested check.

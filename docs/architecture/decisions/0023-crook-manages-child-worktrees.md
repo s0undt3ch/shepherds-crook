@@ -1,13 +1,18 @@
 ---
 number: 23
-title: "crook creates and removes child worktrees"
+title: crook creates and removes child worktrees
 status: accepted
 date: 2026-11-27
 decision-makers:
 - maintainer
+links:
+- target: 34
+  kind: amendedby
 ---
 
 # crook creates and removes child worktrees
+
+Amended by [0034](0034-a-worktree-s-ignored-files-do-not-keep-it.md): ignored files no longer keep a worktree.
 
 ## Context and problem statement
 

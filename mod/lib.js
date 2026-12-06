@@ -83,6 +83,14 @@ export function flockForSpace(spaceId, flocks) {
   return (flocks ?? []).find((f) => f.state === "active" && (f.space === spaceId || `crook-${f.slug}` === spaceId)) ?? null;
 }
 
+// The folder "This space" offers. The focused terminal's live folder comes first, as herdr's own `folder_for` does
+// (herdr-app src/window.rs:2845): `space.folder` is only where the space was made, so a space made while another was
+// focused keeps that space's folder for good. A remote space's folder is on another machine, so it offers none.
+export function spaceFolder(space, at) {
+  if (space?.machine) return null;
+  return at?.cwd || space?.folder || null;
+}
+
 // The first non-blank line of Where it stands, for the list row.
 export const standsLine = (flock) => firstLine(flock?.where_it_stands);
 

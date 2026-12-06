@@ -428,6 +428,16 @@ test("flockForSpace skips closed flocks", () => {
   assert.equal(lib.flockForSpace("crook-a", [flock("a", { state: "done" }), flock("a")])?.state, "active");
 });
 
+test("spaceFolder offers the focused terminal's folder, not the folder the space was made in", () => {
+  const dotfiles = { id: "sp2", folder: "/home/me/projects/me/obsidiary", machine: null };
+  const at = { space: "sp2", cwd: "/home/me/projects/me/dotfiles" };
+  assert.equal(lib.spaceFolder(dotfiles, at), "/home/me/projects/me/dotfiles");
+  assert.equal(lib.spaceFolder(dotfiles, { space: "sp2", cwd: null }), "/home/me/projects/me/obsidiary");
+  assert.equal(lib.spaceFolder(undefined, at), "/home/me/projects/me/dotfiles");
+  assert.equal(lib.spaceFolder({ ...dotfiles, machine: "box" }, at), null);
+  assert.equal(lib.spaceFolder(undefined, null), null);
+});
+
 test("linkLabel names a GitHub pull request or issue repo#number", () => {
   assert.equal(lib.linkLabel("https://github.com/herdrdev/herdr-app/pull/247"), "herdr-app#247");
   assert.equal(lib.linkLabel("https://github.com/herdrdev/herdr-app/issues/9/"), "herdr-app#9");

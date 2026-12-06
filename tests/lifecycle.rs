@@ -128,6 +128,7 @@ impl Sandbox {
         if let Some(id) = terminal {
             cmd.env("HC_TERMINAL_ID", id);
         }
+        common::forward_profile(&mut cmd);
         cmd.output().expect("crook runs")
     }
 

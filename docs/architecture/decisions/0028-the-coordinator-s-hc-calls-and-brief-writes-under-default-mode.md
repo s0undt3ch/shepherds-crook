@@ -10,9 +10,13 @@ links:
   kind: amends
 - target: 20
   kind: amends
+- target: 32
+  kind: amendedby
 ---
 
 # The coordinator's hc calls and brief writes under default mode
+
+Amended by [0032](0032-name-the-flock-s-plan-file-flock-md.md): the rule allows `<notes>/FLOCK.md`, not `<notes>/README.md`.
 
 ## Context and problem statement
 

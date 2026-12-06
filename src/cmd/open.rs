@@ -9,6 +9,7 @@ use crate::hc::Hc;
 use crate::hc::preflight;
 use crate::launch::{self, Session};
 use crate::{Ctx, Error, herdr_app, paths};
+use std::path::Path;
 
 pub fn run(ctx: &Ctx, hc: &dyn Hc, io: &mut Io, slug: &str) -> Result<(), Error> {
     let flock = find_flock(ctx, slug)?;
@@ -22,6 +23,8 @@ pub fn run(ctx: &Ctx, hc: &dyn Hc, io: &mut Io, slug: &str) -> Result<(), Error>
     let crook = paths::crook_call_path(ctx.env, setup.crook_bin.as_deref())?;
     let plugin_target = setup.plugin_dir.canonicalize().ok();
     preflight::run(hc, &(ctx.vars)())?;
+    let notes = flock.notes_folder(&setup.config);
+    migrate_plan(io, &notes);
 
     let mut found = coordinator_terminal(hc, slug)?;
     if let Some(shell) = found.take_if(|t| t.is_shell()) {
@@ -50,7 +53,6 @@ pub fn run(ctx: &Ctx, hc: &dyn Hc, io: &mut Io, slug: &str) -> Result<(), Error>
         return Ok(());
     }
 
-    let notes = flock.notes_folder(&setup.config);
     let sid = roster.coordinator.session_id.as_str();
     // `--session-id` until a launch has succeeded, `--resume` after (Q8).
     let session = if roster.coordinator.started {
@@ -88,6 +90,31 @@ pub fn run(ctx: &Ctx, hc: &dyn Hc, io: &mut Io, slug: &str) -> Result<(), Error>
     rename(ctx, io, slug);
     io.say(format!("opened flock {slug} (terminal {address})"));
     Ok(())
+}
+
+/// ADR 0032: a flock's old `README.md` becomes `FLOCK.md`. Never overwrites; a failure warns and the open goes on.
+fn migrate_plan(io: &mut Io, notes: &Path) {
+    let old = notes.join("README.md");
+    let new = notes.join("FLOCK.md");
+    if !old.exists() {
+        return;
+    }
+    if new.exists() {
+        io.warn(format!(
+            "both {} and {} exist; {} is the plan, and the old {} is ignored and may be deleted",
+            old.display(),
+            new.display(),
+            new.display(),
+            old.display()
+        ));
+    } else if let Err(e) = std::fs::rename(&old, &new) {
+        io.warn(format!(
+            "could not rename {} to {}: {e}; the coordinator will create {}, and the old file stays for you to move",
+            old.display(),
+            new.display(),
+            new.display()
+        ));
+    }
 }
 
 /// Whether the space and tab were renamed; a warning says why not.

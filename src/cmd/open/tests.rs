@@ -347,3 +347,143 @@ fn a_live_agent_under_the_name_is_left_alone_even_when_launched_through_env() {
         hc.kill(&live).expect("clean up");
     }
 }
+
+/// ADR 0032: `crook open` moves an old plan file to `FLOCK.md`.
+#[test]
+fn an_old_readme_is_renamed_to_flock_md() {
+    let fx = Fixture::new();
+    let flock = make_flock(&fx, "demo");
+    std::fs::write(flock.folder.join("README.md"), "the plan").expect("write");
+    let mut bufs = Buffers::default();
+    open(&fx, &FakeHc::new(), &mut bufs).expect("opens");
+    assert!(!flock.folder.join("README.md").exists());
+    assert_eq!(
+        std::fs::read_to_string(flock.folder.join("FLOCK.md")).expect("read"),
+        "the plan"
+    );
+    assert_eq!(bufs.err.text(), "");
+}
+
+#[test]
+fn the_rename_follows_notes_root() {
+    let fx = Fixture::new();
+    let notes = fx.root().join("notes");
+    fx.write_config(&format!("notes_root = \"{}\"\n", notes.display()));
+    let flock = make_flock(&fx, "demo");
+    let folder = notes.join(flock.dir_name());
+    std::fs::create_dir_all(&folder).expect("mkdir");
+    std::fs::write(folder.join("README.md"), "the plan").expect("write");
+    std::fs::write(flock.folder.join("README.md"), "not the notes folder").expect("write");
+    open(&fx, &FakeHc::new(), &mut Buffers::default()).expect("opens");
+    assert!(!folder.join("README.md").exists());
+    assert_eq!(
+        std::fs::read_to_string(folder.join("FLOCK.md")).expect("read"),
+        "the plan"
+    );
+    assert!(
+        flock.folder.join("README.md").exists(),
+        "other folders are left alone"
+    );
+}
+
+#[test]
+fn a_flock_with_a_live_coordinator_is_renamed_too() {
+    let fx = Fixture::new();
+    let flock = make_flock(&fx, "demo");
+    let hc = FakeHc::new();
+    open(&fx, &hc, &mut Buffers::default()).expect("opens");
+    std::fs::write(flock.folder.join("README.md"), "the plan").expect("write");
+    let mut bufs = Buffers::default();
+    open(&fx, &hc, &mut bufs).expect("second open");
+    assert_eq!(runs(&hc).len(), 1, "no second coordinator");
+    assert!(bufs.out.text().contains("already open"));
+    assert!(!flock.folder.join("README.md").exists());
+    assert!(flock.folder.join("FLOCK.md").exists());
+}
+
+#[test]
+fn both_files_stay_and_one_warning_names_both() {
+    let fx = Fixture::new();
+    let flock = make_flock(&fx, "demo");
+    std::fs::write(flock.folder.join("README.md"), "old").expect("write");
+    std::fs::write(flock.folder.join("FLOCK.md"), "new").expect("write");
+    let mut bufs = Buffers::default();
+    open(&fx, &FakeHc::new(), &mut bufs).expect("opens");
+    assert_eq!(
+        std::fs::read_to_string(flock.folder.join("README.md")).expect("read"),
+        "old"
+    );
+    assert_eq!(
+        std::fs::read_to_string(flock.folder.join("FLOCK.md")).expect("read"),
+        "new"
+    );
+    let err = bufs.err.text();
+    assert_eq!(err.matches("warning:").count(), 1, "{err}");
+    assert!(
+        err.contains(&flock.folder.join("README.md").display().to_string()),
+        "{err}"
+    );
+    assert!(
+        err.contains(&flock.folder.join("FLOCK.md").display().to_string()),
+        "{err}"
+    );
+    assert!(err.contains("ignored and may be deleted"), "{err}");
+}
+
+#[test]
+fn with_neither_file_nothing_is_made_or_said() {
+    let fx = Fixture::new();
+    let flock = make_flock(&fx, "demo");
+    let mut bufs = Buffers::default();
+    open(&fx, &FakeHc::new(), &mut bufs).expect("opens");
+    assert!(!flock.folder.join("README.md").exists());
+    assert!(!flock.folder.join("FLOCK.md").exists());
+    assert_eq!(bufs.err.text(), "");
+}
+
+#[test]
+fn a_flock_md_alone_is_left_alone() {
+    let fx = Fixture::new();
+    let flock = make_flock(&fx, "demo");
+    std::fs::write(flock.folder.join("FLOCK.md"), "new").expect("write");
+    let mut bufs = Buffers::default();
+    open(&fx, &FakeHc::new(), &mut bufs).expect("opens");
+    assert_eq!(
+        std::fs::read_to_string(flock.folder.join("FLOCK.md")).expect("read"),
+        "new"
+    );
+    assert_eq!(bufs.err.text(), "");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_rename_warns_and_the_launch_goes_on() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = Fixture::new();
+    let notes = fx.root().join("notes");
+    fx.write_config(&format!("notes_root = \"{}\"\n", notes.display()));
+    let flock = make_flock(&fx, "demo");
+    let folder = notes.join(flock.dir_name());
+    std::fs::create_dir_all(&folder).expect("mkdir");
+    std::fs::write(folder.join("README.md"), "the plan").expect("write");
+    let locked = std::fs::Permissions::from_mode(0o555);
+    let open_mode = std::fs::metadata(&folder).expect("meta").permissions();
+    std::fs::set_permissions(&folder, locked).expect("lock");
+    // A superuser ignores the mode, so the rename could not fail.
+    let probe = folder.join("probe");
+    let is_super = std::fs::write(&probe, "").is_ok();
+    let hc = FakeHc::new();
+    let mut bufs = Buffers::default();
+    let result = open(&fx, &hc, &mut bufs);
+    std::fs::set_permissions(&folder, open_mode).expect("unlock");
+    if is_super {
+        return;
+    }
+    result.expect("opens");
+    assert_eq!(runs(&hc).len(), 1, "the coordinator started");
+    assert!(folder.join("README.md").exists());
+    assert!(!folder.join("FLOCK.md").exists());
+    let err = bufs.err.text();
+    assert!(err.starts_with("warning: could not rename"), "{err}");
+    assert!(err.contains("the old file stays"), "{err}");
+}

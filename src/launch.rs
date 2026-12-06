@@ -88,7 +88,7 @@ fn text(path: &Path) -> String {
 }
 
 /// The `--settings` JSON that lets the coordinator work without a prompt: its crook calls (ADR 0027), which
-/// include `crook send` and `crook read`, its writes of briefs, the README and notes (ADR 0028), and its reads
+/// include `crook send` and `crook read`, its writes of briefs, `FLOCK.md` and notes (ADR 0028), and its reads
 /// of the plugin's own files (D127). Claude Code
 /// matches a Bash rule only against a command with no variables in it, so that rule names the literal path. An
 /// `Edit` rule covers the Write tool too and takes an absolute path after a second `/` (spike 28).
@@ -96,7 +96,7 @@ pub fn settings_json(c: &Coordinator) -> String {
     let (flock_folder, notes_folder) = (c.common.flock_folder, c.common.notes_folder);
     let mut allow = vec![format!("Bash(\"{}\" *)", c.crook)];
     allow.extend(edit_rule(flock_folder, "briefs/**"));
-    allow.extend(edit_rule(notes_folder, "README.md"));
+    allow.extend(edit_rule(notes_folder, "FLOCK.md"));
     allow.extend(edit_rule(notes_folder, "notes/**"));
     // The skill sends the coordinator to its own models.md, resume.md and brief template (D127).
     let mut plugin = vec![c.common.plugin_dir];

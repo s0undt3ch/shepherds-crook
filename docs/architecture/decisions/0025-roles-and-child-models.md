@@ -1,13 +1,20 @@
 ---
 number: 25
-title: "Two roles; the coordinator picks each child's model"
+title: Two roles; the coordinator picks each child's model
 status: accepted
 date: 2026-11-27
 decision-makers:
 - maintainer
+links:
+- target: 33
+  kind: amendedby
 ---
 
 # Two roles; the coordinator picks each child's model
+
+Amended by [0033](0033-adversarial-review-and-draft-pull-requests-for-child-changes.md): the coordinator also picks the model of a reviewer
+child by the same cheapest-first rule (never Haiku; Fable only for security-sensitive reviews, with the reason
+stated when asking, because it is the newest and dearest model), and asks before spawning one, always for Opus or Fable.
 
 ## Context and problem statement
 

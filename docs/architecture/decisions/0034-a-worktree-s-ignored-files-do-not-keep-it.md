@@ -86,15 +86,16 @@ same as a `.gitignore` entry.
   it (exit 0). The old rule kept the worktree for that, so the new one would lose work the old one saved. crook
   looks for them itself.
 - **Refusals crook cannot predict.** git also refuses to remove a worktree that is locked, and one with an
-  initialised submodule, even when clean, with exit 128. crook's checks give no reason for either, so
-  `remove_worktree` runs `git worktree remove`, which fails, and crook keeps the worktree with git's own message
-  (`src/git.rs`, the `Removal::Kept(vec![out.stderr.trim()…])` branch). Nothing changes there. These cases were
-  read from the review of this pull request, not run by this author.
+  initialised submodule, even when clean ("fatal: working trees containing submodules cannot be moved or
+  removed"), with exit 128. crook's checks give no reason for either, so `remove_worktree` runs
+  `git worktree remove`, which fails, and crook keeps the worktree with git's own message (`src/git.rs`, the
+  `Removal::Kept(vec![out.stderr.trim()…])` branch). Nothing changes there. The submodule refusal was run (see
+  "Submodules"); the locked-worktree refusal was read from the review of this pull request and not run here.
 
 ### The nested-repository check
 
 A nested repository is a directory under the worktree that holds a `.git` (a folder or a file), other than the
-worktree's own. crook walks the worktree without following symlinks, never enters a `.git`, and does not descend
+worktree's own and other than a submodule (below). crook walks the worktree without following symlinks, never enters a `.git`, and does not descend
 into a nested repository it has found. For each one it keeps the worktree, with a reason that names its path,
 when any of these holds:
 
@@ -134,10 +135,38 @@ Not covered: a bare repository (no `.git`, so no marker), a nested repository in
 (the walk stops at the first), and a symlink to a repository elsewhere (git and `remove` delete only the link, and
 the target survives).
 
+### Submodules
+
+A git submodule is the one repository a child may have inside its worktree, because git itself flags its changes.
+Tested in a scratch repository (git 2.56.1) with `git status --porcelain --untracked-files=all
+--ignore-submodules=none`, which crook already runs:
+
+| Submodule state | `git status` | `git worktree remove` |
+| --- | --- | --- |
+| Initialised, clean | no line | exit 128, "working trees containing submodules cannot be moved or removed" |
+| A tracked file modified inside it | ` M lib` | same refusal |
+| A new commit inside it, not committed in the worktree | ` M lib` | same refusal |
+| An untracked file inside it | ` M lib` | same refusal |
+| A new commit pushed to the submodule's remote, pointer not committed | ` M lib` | same refusal |
+| Deinitialised with `submodule deinit -f` | no line | same refusal (the module folder stays under `.git`) |
+| Never initialised (checked out, no `submodule update`) | no line | exit 0, deleted |
+
+So git flags every kind of change inside a submodule as one ` M` line, with no way to tell them apart, and refuses
+removal for any initialised one. crook's nested-repository walk skips the paths the index records as submodules
+(`git ls-files -s`, mode `160000`), so it never flags a submodule twice or disagrees with git: the existing
+"uncommitted changes" reason covers its changes, and git's refusal covers the rest.
+
+Result: crook never removes a worktree that has an initialised submodule, so no work inside one is lost by crook.
+The cost is the one already there today: such a worktree is always kept, with git's message, until the maintainer
+removes it by hand. Work is lost only if the maintainer forces the removal (`git worktree remove --force --force`,
+or deleting the folder). A commit inside a submodule that is on no remote, with the pointer committed in the
+worktree, shows no `git status` line, and crook does not check it, because git's refusal keeps the worktree
+anyway. A submodule that was never initialised holds nothing, so removal is safe.
+
 ### The child skill
 
-A child never clones or initialises a repository inside its worktree. Scratch repositories and clones go in a
-temporary folder outside it. The child skill says so, in the "Work in your folder" list. This removes the case at
+A child never clones or initialises a repository inside its worktree. The one exception is a git submodule, whose
+changes git itself flags. Scratch repositories and clones go in a temporary folder outside it. The child skill says so, in the "Work in your folder" list. This removes the case at
 its source; the check above catches the child that does it anyway.
 
 ### Where the build child must change
@@ -146,7 +175,7 @@ its source; the check above catches the child that does it anyway.
   the `!l.starts_with("!!")` filter on the changes line, and the `ignored_reason` function with
   `NAMED_IGNORED`, and fixes the doc comment of `removal_blockers`, which names ignored files. The comment of
   `remove_worktree` is already true. It adds the nested-repository check above as a new reason in
-  `removal_blockers`, with a helper for the walk. It keeps `status.showUntrackedFiles=all`,
+  `removal_blockers`, with a helper for the walk, which skips submodule paths. It keeps `status.showUntrackedFiles=all`,
   `--untracked-files=all` and `--ignore-submodules=none`, so a nested repository still shows as `??`.
 - `src/git/tests.rs`: the tests `ignored_files_keep_the_worktree_and_are_named` (line 443) and
   `many_ignored_files_are_named_three_at_a_time_with_a_count` (line 453) become tests that ignored files do not
@@ -159,7 +188,8 @@ its source; the check above catches the child that does it anyway.
 - `plugin/skills/crook-child/SKILL.md`, "Work in your folder": replace the bullet that says crook keeps the
   worktree for ignored files such as `target/` with: crook deletes ignored files with the worktree, so commit
   anything you need or write it outside the worktree. Add a bullet: never clone or initialise a repository
-  inside your worktree; put scratch repositories and clones in a temporary folder outside it.
+  inside your worktree, except a git submodule; put scratch repositories and clones in a temporary folder
+  outside it.
 - `docs/plans/build-log.md`: D23 is superseded by this ADR. The build child adds an entry for the change. This
   child did not edit the log, and no repository check demanded it.
 - The messages in `src/cmd/mod.rs` (`retire_worktree`), `src/cmd/spawn.rs` and `src/cmd/close.rs` print the

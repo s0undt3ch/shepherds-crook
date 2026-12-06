@@ -95,9 +95,9 @@ same as a `.gitignore` entry.
 ### The nested-repository check
 
 A nested repository is a directory under the worktree that holds a `.git` (a folder or a file), other than the
-worktree's own and other than a submodule (below). crook walks the worktree without following symlinks, never enters a `.git`, and does not descend
-into a nested repository it has found. For each one it keeps the worktree, with a reason that names its path,
-when any of these holds:
+worktree's own and other than a submodule (below). crook walks the worktree without following symlinks, never enters a
+`.git`, and does not descend into a nested repository it has found. For each one it keeps the worktree, with a
+reason that names its path, when any of these holds:
 
 - `git -C <path> status --porcelain --untracked-files=all` prints a line (changes or untracked files).
 - `git -C <path> rev-list --branches --not --remotes -n1` prints a commit: a local branch has a commit on no
@@ -144,15 +144,15 @@ Tested in a scratch repository (git 2.56.1) with `git status --porcelain --untra
 | Submodule state | `git status` | `git worktree remove` |
 | --- | --- | --- |
 | Initialised, clean | no line | exit 128, "working trees containing submodules cannot be moved or removed" |
-| A tracked file modified inside it | ` M lib` | same refusal |
-| A new commit inside it, not committed in the worktree | ` M lib` | same refusal |
-| An untracked file inside it | ` M lib` | same refusal |
-| A new commit pushed to the submodule's remote, pointer not committed | ` M lib` | same refusal |
+| A tracked file modified inside it | `M lib` | same refusal |
+| A new commit inside it, not committed in the worktree | `M lib` | same refusal |
+| An untracked file inside it | `M lib` | same refusal |
+| A new commit pushed to the submodule's remote, pointer not committed | `M lib` | same refusal |
 | Deinitialised with `submodule deinit -f` | no line | same refusal (the module folder stays under `.git`) |
 | Never initialised (checked out, no `submodule update`) | no line | exit 0, deleted |
 
-So git flags every kind of change inside a submodule as one ` M` line, with no way to tell them apart, and refuses
-removal for any initialised one. crook's nested-repository walk skips the paths the index records as submodules
+So git flags every kind of change inside a submodule as one `M` line, with no way to tell them apart (`M` sits in the
+second column, the first is blank), and refuses removal for any initialised one. crook's nested-repository walk skips the paths the index records as submodules
 (`git ls-files -s`, mode `160000`), so it never flags a submodule twice or disagrees with git: the existing
 "uncommitted changes" reason covers its changes, and git's refusal covers the rest.
 
@@ -166,7 +166,8 @@ anyway. A submodule that was never initialised holds nothing, so removal is safe
 ### The child skill
 
 A child never clones or initialises a repository inside its worktree. The one exception is a git submodule, whose
-changes git itself flags. Scratch repositories and clones go in a temporary folder outside it. The child skill says so, in the "Work in your folder" list. This removes the case at
+changes git itself flags. Scratch repositories and clones go in a temporary folder outside it. The child skill says
+so, in the "Work in your folder" list. This removes the case at
 its source; the check above catches the child that does it anyway.
 
 ### Where the build child must change

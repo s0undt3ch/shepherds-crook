@@ -151,10 +151,11 @@ Tested in a scratch repository (git 2.56.1) with `git status --porcelain --untra
 | Deinitialised with `submodule deinit -f` | no line | same refusal (the module folder stays under `.git`) |
 | Never initialised (checked out, no `submodule update`) | no line | exit 0, deleted |
 
-So git flags every kind of change inside a submodule as one `M` line, with no way to tell them apart (`M` sits in the
-second column, the first is blank), and refuses removal for any initialised one. crook's nested-repository walk skips the paths the index records as submodules
-(`git ls-files -s`, mode `160000`), so it never flags a submodule twice or disagrees with git: the existing
-"uncommitted changes" reason covers its changes, and git's refusal covers the rest.
+So git flags every kind of change inside a submodule as one `M` line, with no way to tell them apart (`M` sits in
+the second column, the first is blank), and refuses removal for any initialised one. crook's nested-repository
+walk skips the paths the index records as submodules (`git ls-files -s`, mode `160000`), so it never flags a
+submodule twice or disagrees with git: the existing "uncommitted changes" reason covers its changes, and git's
+refusal covers the rest.
 
 Result: crook never removes a worktree that has an initialised submodule, so no work inside one is lost by crook.
 The cost is the one already there today: such a worktree is always kept, with git's message, until the maintainer

@@ -167,9 +167,12 @@ anyway. A submodule that was never initialised holds nothing, so removal is safe
 ### The child skill
 
 A child never clones or initialises a repository inside its worktree. The one exception is a git submodule, whose
-changes git itself flags. Scratch repositories and clones go in a temporary folder outside it. The child skill says
-so, in the "Work in your folder" list. This removes the case at
-its source; the check above catches the child that does it anyway.
+changes git itself flags. Scratch repositories and clones go in the child's session scratchpad, the directory
+Claude Code names in the session's environment, outside the worktree. The scratchpad needs no permission prompt. A
+clone there is disposable, because a reboot or a cleanup can clear it. Anything that must outlive the child belongs
+in the maintainer's own project folders, which the coordinator adds to the flock with the maintainer's yes. The
+child skill says so, in the "Work in your folder" list. This removes the case at its source; the check above
+catches the child that does it anyway.
 
 ### Where the build child must change
 
@@ -190,8 +193,9 @@ its source; the check above catches the child that does it anyway.
 - `plugin/skills/crook-child/SKILL.md`, "Work in your folder": replace the bullet that says crook keeps the
   worktree for ignored files such as `target/` with: crook deletes ignored files with the worktree, so commit
   anything you need or write it outside the worktree. Add a bullet: never clone or initialise a repository
-  inside your worktree, except a git submodule; put scratch repositories and clones in a temporary folder
-  outside it.
+  inside your worktree, except a git submodule; put scratch repositories and clones in your session scratchpad,
+  outside the worktree, and say they are disposable. Work that must outlive you goes in the maintainer's own
+  project folders, which the coordinator adds to the flock.
 - `docs/plans/build-log.md`: D23 is superseded by this ADR. The build child adds an entry for the change. This
   child did not edit the log, and no repository check demanded it.
 - The messages in `src/cmd/mod.rs` (`retire_worktree`), `src/cmd/spawn.rs` and `src/cmd/close.rs` print the

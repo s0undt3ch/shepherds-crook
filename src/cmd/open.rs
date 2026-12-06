@@ -127,23 +127,13 @@ fn migrate_plan(io: &mut Io, notes: &Path) {
         ));
         return;
     }
-    match std::fs::hard_link(&old, &new) {
-        Ok(()) => {
-            if let Err(e) = std::fs::remove_file(&old) {
-                io.warn(format!(
-                    "{} is now also {}, but the old name could not be removed: {e}; {} is the plan and the old {} may be deleted",
-                    old.display(),
-                    new.display(),
-                    new.display(),
-                    old.display()
-                ));
-            }
-        }
+    let moved = std::fs::hard_link(&old, &new).and_then(|()| std::fs::remove_file(&old));
+    match moved {
+        Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => both(io),
         Err(e) => io.warn(format!(
-            "could not rename {} to {}: {e}; the coordinator will create {}, and the old file stays for you to move",
+            "could not rename {} to {}: {e}; the old file stays for you to move",
             old.display(),
-            new.display(),
             new.display()
         )),
     }

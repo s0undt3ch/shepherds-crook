@@ -38,7 +38,7 @@ impl Flock {
         self.folder.join("results").join(format!("{child}.md"))
     }
 
-    /// The folder for the coordinator's `README.md` and `notes/` (ADR 0012).
+    /// The folder for the coordinator's `FLOCK.md` and `notes/` (ADR 0012).
     pub fn notes_folder(&self, config: &Config) -> PathBuf {
         paths::notes_folder(&self.folder, &self.dir_name(), config.notes_root.as_deref())
     }

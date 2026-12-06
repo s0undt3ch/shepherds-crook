@@ -97,7 +97,7 @@ fn golden_coordinator_first_start() {
         concat!(
             r#"{"permissions":{"allow":["Bash(\"/home/u/.local/share/mise/shims/crook\" *)","#,
             r#""Edit(//data/crook/flocks/2026-11-27-demo/briefs/**)","#,
-            r#""Edit(//data/crook/flocks/2026-11-27-demo/README.md)","#,
+            r#""Edit(//data/crook/flocks/2026-11-27-demo/FLOCK.md)","#,
             r#""Edit(//data/crook/flocks/2026-11-27-demo/notes/**)","#,
             r#""Read(//data/crook/current/plugin/**)"]}}"#
         ),
@@ -417,9 +417,9 @@ fn the_eval_stub_says_the_same_call_rule() {
     assert!(stub.contains(&format!("rule='{expected}'")), "{expected}");
 }
 
-/// ADR 0028: the briefs in the flock folder, and the README and notes in the notes folder, wherever it is.
+/// ADR 0028: the briefs in the flock folder, and `FLOCK.md` and notes in the notes folder, wherever it is.
 #[test]
-fn the_writes_allowed_are_the_briefs_readme_and_notes() {
+fn the_writes_allowed_are_the_briefs_flock_md_and_notes() {
     let notes = Path::new("/notes/2026-11-27-demo");
     let c = coordinator(&coord(
         common(None, notes),
@@ -440,7 +440,7 @@ fn the_writes_allowed_are_the_briefs_readme_and_notes() {
         edits,
         [
             "Edit(//data/crook/flocks/2026-11-27-demo/briefs/**)",
-            "Edit(//notes/2026-11-27-demo/README.md)",
+            "Edit(//notes/2026-11-27-demo/FLOCK.md)",
             "Edit(//notes/2026-11-27-demo/notes/**)",
         ]
     );

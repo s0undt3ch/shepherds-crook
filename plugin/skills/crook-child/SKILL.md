@@ -50,7 +50,7 @@ Do this before any other work. If you are cut off, the file is how a resumed ses
 - Push, or open a pull request, only when the brief says to. Record any PR URL under `Links`.
 - If the brief names no repository, you run in the flock's folder. Write only your result file and the files the
   brief names.
-- Do not edit the flock's `README.md` or `notes/`, and never write to the notes root. The coordinator writes them.
+- Do not edit the flock's `FLOCK.md` or `notes/`, and never write to the notes root. The coordinator writes them.
 
 ## Ask the maintainer
 

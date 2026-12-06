@@ -1,7 +1,7 @@
 ---
 number: 33
 title: Adversarial review and draft pull requests for child changes
-status: proposed
+status: accepted
 date: 2026-12-06
 decision-makers:
 - maintainer

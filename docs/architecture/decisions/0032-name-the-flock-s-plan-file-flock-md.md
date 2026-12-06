@@ -50,16 +50,26 @@ Chosen option: the first. Every point below is a rule.
 ### Existing flocks
 
 - `crook open` renames `<notes folder>/README.md` to `FLOCK.md` when `README.md` exists and `FLOCK.md` does not.
-  The rename happens before the coordinator starts, so the coordinator never sees the old name. It is a plain
-  file rename; crook still runs no git in the notes root ([0004](0004-flock-storage-location.md)), and the user's
-  repository shows a rename to commit.
+  The notes folder is the one `flock.notes_folder(&setup.config)` gives, so a set `notes_root` works. The rename
+  runs after the closed-flock check (`src/cmd/open.rs:15`) and before the early return for an already-open flock
+  (`src/cmd/open.rs:34-51`). A flock with a live coordinator migrates too, and a fresh launch sees only the new
+  name. It is a plain file rename; crook still runs no git in the notes root ([0004](0004-flock-storage-location.md)),
+  and the user's repository shows a rename to commit.
+- A coordinator started under the old crook keeps the old skill and the old write rule. It may write `README.md`
+  again, and the next `crook open` then warns about both files. The maintainer restarts such a coordinator to pick
+  up the new rule.
+- When the rename fails (permissions, a read-only notes root), `crook open` warns with the error and carries on.
+  The coordinator then finds no `FLOCK.md`, and the skill tells it to create one; the old `README.md` stays for the
+  maintainer to move. A failed rename never blocks the launch.
 - When both files exist, crook changes neither. `FLOCK.md` is the plan. `crook open` prints one warning that names
   both paths and says the old `README.md` is ignored and may be deleted. crook never merges, overwrites or deletes.
 - When neither exists, crook does nothing.
-- `crook open` is the only place that migrates. `crook resume`, `crook spawn` and `crook status` do not rename.
-  A flock is always opened before it is resumed or spawned into, so the rename has run by then.
-- The write rule in `crook open` allows `FLOCK.md` and no longer allows `README.md`. After the rename, nothing in
-  the notes folder needs the old rule.
+- `crook open` is the only place that migrates. `crook resume`, `crook spawn` and `crook status` do not rename and
+  do not check for the old name. A coordinator runs `crook spawn` and `crook resume`, and it runs after an open, but
+  nothing enforces that: a maintainer who resumes an old flock by hand skips the rename, which is harmless because
+  neither command reads the plan file. Changing `notes_root` between opens leaves the old file in the old folder;
+  crook does not follow it.
+- The write rule in `crook open` allows `FLOCK.md` and no longer allows `README.md`.
 
 ### Who creates the file
 
@@ -73,9 +83,9 @@ Chosen option: the first. Every point below is a rule.
   where. The file is `FLOCK.md`.
 - Amends [0028](0028-the-coordinator-s-hc-calls-and-brief-writes-under-default-mode.md): its rule allows
   `<notes>/README.md`. It allows `<notes>/FLOCK.md`.
-- Not amended, and the stale word left in place: [0020](0020-mechanical-steps-run-through-crook.md) and
-  [0027](0027-the-coordinator-calls-crook-by-a-literal-path.md) carry 0028's amendment note, which says "README"
-  in running prose. [0029](0029-each-flock-s-brief-links-and-repositories.md) says "the README" once, about links.
+- Not amended, and the stale word left in place: [0020](0020-mechanical-steps-run-through-crook.md) (`:35`) and
+  [0027](0027-the-coordinator-calls-crook-by-a-literal-path.md) (`:20`) carry 0028's amendment note, which says
+  "README" in running prose. [0029](0029-each-flock-s-brief-links-and-repositories.md) says "the README" once, about links.
   Each one's decision is untouched. Read "README" there as `FLOCK.md`.
 - [0004](0004-flock-storage-location.md) and [0024](0024-flock-file-formats.md) do not name the file or put it in
   a table. 0004 says "human-facing documents" and 0024's table lists only `roster.json`, briefs, results and
@@ -94,9 +104,9 @@ Counted, because each names the flock's file:
 | `src/launch.rs:99` | `edit_rule(notes_folder, "README.md")` becomes `"FLOCK.md"` |
 | `src/launch.rs:91` | doc comment: "the README" |
 | `src/flock.rs:41` | doc comment on `notes_folder` |
-| `src/cmd/open.rs` | new: the rename and the both-files warning, before the launch |
+| `src/cmd/open.rs` | new: the rename, the both-files warning and the failure warning, before the already-open return |
 | `src/launch/tests.rs:100,420,422,443` | expected rule text, test name, doc comment |
-| `src/flock/tests.rs:128` | asserts no `README.md`; assert no `FLOCK.md` as well |
+| `src/flock/tests.rs:128` | asserts the flock folder holds no `README.md`; the notes folder is empty at :127, which already covers `FLOCK.md` |
 | `plugin/skills/crook-coordinator/SKILL.md:68,78,119,166,217,222,233` | file name and "the README" wording; the heading "Notes and the README" |
 | `plugin/skills/crook-coordinator/models.md:17` | "the README's children table" |
 | `plugin/skills/crook-coordinator/resume.md:11,27` | file name and "the README" |
@@ -128,7 +138,8 @@ this ADR.
 
 ### Confirmation
 
-- A unit test of `crook open`: only `README.md` renames; both files leave both and warn; neither does nothing.
+- A unit test of `crook open`: only `README.md` renames, also when the coordinator is already live and when
+  `notes_root` is set; both files leave both and warn; neither does nothing; a failed rename warns and launches.
 - `settings_json` allows `<notes>/FLOCK.md` and not `<notes>/README.md`.
 - A search for `README` under `src/` and `plugin/` finds only the left-out repository READMEs above.
 - The plugin evals that write the plan check for `FLOCK.md`.

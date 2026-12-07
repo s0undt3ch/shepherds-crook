@@ -604,11 +604,13 @@ jobs:
     name: Codecov Notify
     # `.codecov.yml` sets `manual_trigger`, but a test-results upload notifies
     # anyway, so those are uploaded here too, after every coverage upload.
-    if: ${{ !cancelled() && !(github.event.action == 'unlabeled' || (github.event.action == 'labeled' && github.event.label.name != 'ci:full-build')) }}
+    # `prepare-ci` is skipped on an ignored label event, so this is too.
+    if: ${{ !cancelled() && needs.prepare-ci.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs:
       - mod-check
+      - prepare-ci
       - test-linux
       - test-macos
       - test-tools

@@ -128,6 +128,8 @@ def test_rust_paths(path: str, is_rust: bool) -> None:
 def _git_stub(changed: list[str], returncode: int = 0):
     def run(cmdline: tuple[str, ...], **_kwargs: object):
         assert cmdline[:3] == ("git", "diff", "--name-only")
+        # Without it a rename out of a Rust path lists only the new name.
+        assert "--no-renames" in cmdline
         return make_command_result(
             args=list(cmdline), stdout="\0".join(changed) + "\0", stderr="boom", returncode=returncode
         )

@@ -128,7 +128,7 @@ def run_macos(ctx: Context) -> None:
         base, head = os.environ["PR_BASE_SHA"], os.environ["PR_HEAD_SHA"]
         try:
             done = ctx.run(
-                "git", "diff", "--name-only", "-z", f"{base}...{head}", capture_output=True, stream_output=False
+                "git", "diff", "--name-only", "--no-renames", "-z", f"{base}...{head}", capture_output=True, stream_output=False
             )
         except CommandError as exc:
             ctx.error(f"run-macos: cannot list the changed files: {exc}", markup=False)

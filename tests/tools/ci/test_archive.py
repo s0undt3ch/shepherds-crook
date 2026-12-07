@@ -69,7 +69,7 @@ def test_stage_lays_out_the_archive(repo: Path, binary: Path, tmp_path: Path) ->
     assert not (folder / "plugin/skills/.DS_Store").exists()
 
 
-@pytest.mark.parametrize("version", ["0.0.1-dev3", "0.1.1-dev0+gabc1234", "0.1.0-rc.2.dev5+g0123abcd"])
+@pytest.mark.parametrize("version", ["0.0.1-dev.3", "0.1.1-dev.0+gabc1234", "0.1.0-rc.2.dev.5+g0123abcd"])
 def test_stage_takes_ci_dev_versions(repo: Path, binary: Path, tmp_path: Path, version: str) -> None:
     folder = stage_archive_folder(make_context(repo), repo, binary, tmp_path / "out", version=version, triple=TRIPLE)
     assert folder.name == f"crook-{version}-{TRIPLE}"

@@ -6,8 +6,12 @@ use std::time::Duration;
 use crate::run::{Cmd, Output, Runner};
 use crate::{Error, names};
 
+mod guarded;
+mod nested;
 #[cfg(test)]
 mod tests;
+
+use guarded::Guarded;
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -25,6 +29,11 @@ pub enum Removal {
     Gone,
     /// Kept, with every reason (the caller prints a `warning:` line).
     Kept(Vec<String>),
+}
+
+/// Text as one line, for a `warning:` reason: `mod/lib.js` reads stderr line by line (ADR 0034).
+pub fn one_line(text: &str) -> String {
+    text.trim().replace(['\r', '\n'], " ")
 }
 
 fn git_error(args: &[&str], message: impl Into<String>) -> Error {
@@ -49,7 +58,10 @@ fn run_ok(runner: &dyn Runner, cwd: &Path, args: &[&str]) -> Result<String, Erro
 
 /// Runs a git question whose exit code is the answer: 0 is yes, 1 is no, anything else is an error.
 fn run_yes_no(runner: &dyn Runner, cwd: &Path, args: &[&str]) -> Result<bool, Error> {
-    let out = run(runner, cwd, args)?;
+    answer(run(runner, cwd, args)?, args)
+}
+
+fn answer(out: Output, args: &[&str]) -> Result<bool, Error> {
     match out.code {
         Some(0) => Ok(true),
         Some(1) => Ok(false),
@@ -99,8 +111,8 @@ pub fn worktree_add(
 }
 
 /// The commit the main worktree has checked out, which is the first record of the porcelain list.
-fn main_head(runner: &dyn Runner, repo: &Path) -> Result<Option<String>, Error> {
-    let list = run_ok(runner, repo, &["worktree", "list", "--porcelain"])?;
+fn main_head(git: &Guarded, repo: &Path) -> Result<Option<String>, Error> {
+    let list = git.ok(repo, &["worktree", "list", "--porcelain"])?;
     let first = list.split("\n\n").next().unwrap_or_default();
     Ok(first
         .lines()
@@ -118,31 +130,23 @@ const IN_PROGRESS: [(&str, &str); 6] = [
     ("BISECT_LOG", "bisect"),
 ];
 
-/// How many ignored paths a reason names before it counts the rest.
-const NAMED_IGNORED: usize = 3;
-
-fn ignored_reason(paths: &[&str]) -> String {
-    let named = paths[..paths.len().min(NAMED_IGNORED)].join(", ");
-    match paths.len().checked_sub(NAMED_IGNORED) {
-        Some(more) if more > 0 => format!("ignored files present: {named} (+{more} more)"),
-        _ => format!("ignored files present: {named}"),
-    }
-}
-
 /// Why this worktree may not be removed; empty means it may (Q13, ADR 0023). Nothing is changed.
 ///
-/// Everything that `git worktree remove` would delete or orphan counts: changes, untracked and ignored
-/// files, a HEAD that is not on the child's branch (its commits are on no branch), an operation in
-/// progress, and commits that are neither pushed nor merged.
+/// Everything that `git worktree remove` would delete or orphan counts: changes, untracked files that
+/// git does not ignore, a HEAD that is not on the child's branch (its commits are on no branch), an
+/// operation in progress, commits that are neither pushed nor merged, and a nested repository with
+/// uncommitted changes or commits on no remote branch (ADR 0034). Ignored files do not count: git
+/// deletes them with the worktree.
 pub fn removal_blockers(
     runner: &dyn Runner,
     repo: &Path,
     worktree: &Worktree,
 ) -> Result<Vec<String>, Error> {
     let wt = &worktree.path;
+    let git = Guarded::new(runner, wt)?;
     // A worktree whose `.git` file is gone makes git walk up into the parent repository, and
     // `status` would then describe the wrong tree.
-    let top = run(runner, wt, &["rev-parse", "--show-toplevel"])?;
+    let top = git.run(wt, &["rev-parse", "--show-toplevel"])?;
     let is_here = top.is_success()
         && wt
             .canonicalize()
@@ -152,22 +156,21 @@ pub fn removal_blockers(
     }
 
     let mut reasons = Vec::new();
-    let git_dir = PathBuf::from(run_ok(runner, wt, &["rev-parse", "--absolute-git-dir"])?);
+    let git_dir = PathBuf::from(git.ok(wt, &["rev-parse", "--absolute-git-dir"])?);
     for (marker, what) in IN_PROGRESS {
         if git_dir.join(marker).exists() {
             reasons.push(format!("a {what} is in progress"));
         }
     }
 
-    let on_branch = run(runner, wt, &["symbolic-ref", "--quiet", "HEAD"])?;
+    let on_branch = git.run(wt, &["symbolic-ref", "--quiet", "HEAD"])?;
     let ref_name = format!("refs/heads/{}", worktree.branch);
     if !(on_branch.is_success() && on_branch.stdout.trim() == ref_name) {
         reasons.push(format!("its HEAD is not on {}", worktree.branch));
     }
 
     // Forced settings, so a developer's `status.showUntrackedFiles=no` cannot hide files.
-    let status = run_ok(
-        runner,
+    let status = git.ok(
         wt,
         &[
             "-c",
@@ -176,36 +179,27 @@ pub fn removal_blockers(
             "--porcelain",
             "--untracked-files=all",
             "--ignore-submodules=none",
-            "--ignored=matching",
         ],
     )?;
     let lines: Vec<&str> = status.lines().collect();
-    if lines
-        .iter()
-        .any(|l| !l.starts_with("??") && !l.starts_with("!!"))
-    {
+    if lines.iter().any(|l| !l.starts_with("??")) {
         reasons.push("it has uncommitted changes".to_string());
     }
     if lines.iter().any(|l| l.starts_with("??")) {
         reasons.push("it has untracked files".to_string());
     }
-    let ignored: Vec<&str> = lines.iter().filter_map(|l| l.strip_prefix("!! ")).collect();
-    if !ignored.is_empty() {
-        reasons.push(ignored_reason(&ignored));
-    }
 
     // Both the branch tip and the commit the worktree is really on, which differ after a detached
     // commit.
-    let tip = run_ok(runner, repo, &["rev-parse", "--verify", &ref_name])?;
-    let head = run_ok(runner, wt, &["rev-parse", "--verify", "HEAD"])?;
-    let main = main_head(runner, repo)?;
+    let tip = git.ok(repo, &["rev-parse", "--verify", &ref_name])?;
+    let head = git.ok(wt, &["rev-parse", "--verify", "HEAD"])?;
+    let main = main_head(&git, repo)?;
     let mut commits = vec![(tip.clone(), format!("its branch {}", worktree.branch))];
     if head != tip {
         commits.push((head, "its HEAD commit".to_string()));
     }
     for (commit, what) in &commits {
-        let remotes = run_ok(
-            runner,
+        let remotes = git.ok(
             repo,
             &[
                 "for-each-ref",
@@ -216,7 +210,7 @@ pub fn removal_blockers(
             ],
         )?;
         let merged = match &main {
-            Some(m) => run_yes_no(runner, repo, &["merge-base", "--is-ancestor", commit, m])?,
+            Some(m) => git.yes_no(repo, &["merge-base", "--is-ancestor", commit, m])?,
             None => false,
         };
         if remotes.is_empty() && !merged {
@@ -225,11 +219,12 @@ pub fn removal_blockers(
             ));
         }
     }
+    reasons.extend(nested::reasons(&git, wt)?);
     Ok(reasons)
 }
 
-/// Removes the worktree when it has no uncommitted or untracked changes and its branch is pushed or
-/// merged. Never forces, and never deletes the branch (ADR 0023).
+/// Removes the worktree when it has no uncommitted changes, no untracked files that git does not ignore and
+/// no unsaved nested repository, and its branch is pushed or merged. Never forces, and never deletes the branch (ADR 0023).
 pub fn remove_worktree(
     runner: &dyn Runner,
     repo: &Path,
@@ -243,11 +238,12 @@ pub fn remove_worktree(
         return Ok(Removal::Kept(reasons));
     }
     let path_arg = worktree.path.to_string_lossy();
-    let out = run(runner, repo, &["worktree", "remove", &path_arg])?;
+    let git = Guarded::over(runner, &[repo, &worktree.path])?;
+    let out = git.run(repo, &["worktree", "remove", &path_arg])?;
     if out.is_success() {
         Ok(Removal::Removed)
     } else {
-        Ok(Removal::Kept(vec![out.stderr.trim().to_string()]))
+        Ok(Removal::Kept(vec![one_line(&out.stderr)]))
     }
 }
 

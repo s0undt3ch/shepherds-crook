@@ -111,11 +111,12 @@ file or a symlink), other than the worktree's own and other than a submodule (be
 - It reads each directory's entries in order of their names (bytes), so the order does not depend on the machine.
 
 Git runs commands that a repository's config names. A child can write that config, and the command then runs as the
-maintainer, at `crook stop`. The build must neutralise commands that git runs from configuration as a class, for
-every git call crook makes on a worktree or on a nested repository (`status`, `rev-list`, `stash list`,
-`rev-parse`, `ls-files` and `worktree remove`), not only one key. The same exposure exists today in crook's
-existing git calls on the worktree. `core.fsmonitor=false` is the first step, because it closes one key; the case
-found beyond it is `filter.<name>.clean`.
+maintainer, at `crook stop`. The build guards against commands that git runs from configuration, for every git call
+crook makes on a worktree or on a nested repository (`status`, `rev-list`, `stash list`, `rev-parse`, `ls-files` and
+`worktree remove`), not only one key. The guard is best-effort: it covers the cases the build lists and tests
+(`docs/plans/build-log.md`, D151) and no others, so a command named by another key or reached another way may still
+run. The same exposure exists today in crook's existing git calls on the worktree. `core.fsmonitor=false` is the
+first step, because it closes one key; the case found beyond it is `filter.<name>.clean`.
 
 Tested in a scratch repository (git 2.56.1), counted by whether a script ran:
 
@@ -129,14 +130,17 @@ Tested in a scratch repository (git 2.56.1), counted by whether a script ran:
   not run under `rev-list` or `stash list`.
 - Tried by the reviewer, not run by `status`, `rev-list` or `stash list`: `core.hooksPath`, `diff.external`,
   `core.sshCommand`, `core.pager`, `core.editor`, `credential.helper` and `gpg.program`. This author did not rerun
-  them. The pager result says nothing about a terminal, because the output was a pipe.
+  them. The pager result says nothing about a terminal, because the output was a pipe. Two of these do run in other
+  setups, found later: `gpg.program` at `stash list` with a signed stash and `log.showSignature=true`, and
+  `core.sshCommand` at `status` when a partial clone fetches a missing object.
 - Not tried by anyone: `core.fsmonitor=true` (the built-in daemon), `textconv`, `include.path`, `core.askPass`
   and the `submodule` options.
 
 I found no single git option that neutralises the class. Overriding a key through `GIT_CONFIG_COUNT` names that
 key, so it is one more key, not the class. The choice of method is the build's: it must be tested against the keys
-above before it is called done. Until then the position is the one the existing `git status` already has: crook
-trusts the worktree's repository config, and this ADR closes `core.fsmonitor` and no more.
+above before it is called done. For anything the build does not list, the position is the one the existing
+`git status` already has: crook trusts the repository config. The lazy-fetch case is stopped by `--no-lazy-fetch`,
+which git 2.45 added; on an older git crook checks the worktree without it, and the case stays open.
 
 Before it runs the tests, crook checks that `git -C <path> rev-parse --show-toplevel` resolves to `<path>` itself
 (both canonicalised), as `removal_blockers` already does for the worktree. A repository whose `.git` folder is
@@ -267,8 +271,8 @@ list. This removes the case at its source; the check above catches the child tha
   - Remove the `!!` reason (lines 192 to 195), the `ignored_reason` function and `NAMED_IGNORED`.
   - Fix its doc comment, which names ignored files. The doc comment of `remove_worktree` is already true.
   - Add `-c core.fsmonitor=false` to its `git status` call, to the `git worktree remove` call in `remove_worktree`,
-    and to every git call of the nested check; and neutralise the other commands git runs from configuration as a
-    class (see above), `filter.<name>.clean` first.
+    and to every git call of the nested check; and guard, best-effort, against the other commands git runs from
+    configuration (see above), `filter.<name>.clean` first.
   - Replace newlines with spaces in the reason that wraps git's stderr (`Removal::Kept(vec![out.stderr.trim()…])`
     in `remove_worktree`), so every reason is one line.
   - Do the same for the `Err` branch of `retire_worktree` in `src/cmd/mod.rs` (`kept worktree …: could not check

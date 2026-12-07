@@ -217,3 +217,33 @@ fn a_done_child_whose_terminal_is_still_live_is_killed_and_its_worktree_kept_whi
     assert!(!w.repo.join(".worktrees/demo-auth").exists());
     assert_eq!(kills(&w.hc).len(), 2, "the live terminal was ended, once");
 }
+
+#[test]
+fn only_ignored_files_in_a_worktree_remove_it_without_a_warning() {
+    let w = world();
+    let worktree = w.repo.join(".worktrees/demo-auth");
+    std::fs::write(w.repo.join(".gitignore"), "__pycache__/\n").expect("write");
+    // Ignored through `.git/info/exclude`, which the worktree shares, so the repository stays clean.
+    std::fs::write(w.repo.join(".git/info/exclude"), "__pycache__/\n").expect("write");
+    std::fs::create_dir(worktree.join("__pycache__")).expect("mkdir");
+    std::fs::write(worktree.join("__pycache__/a.pyc"), "x").expect("write");
+    let mut bufs = Buffers::default();
+    stop(&w, &mut bufs, "auth").expect("stops");
+    assert!(!worktree.exists());
+    assert_eq!(bufs.err.text(), "");
+}
+
+#[test]
+fn a_git_error_in_the_check_is_one_warning_line() {
+    let w = world();
+    let worktree = w.repo.join(".worktrees/demo-auth");
+    // A damaged index makes git print an `error:` line and then a `fatal:` line.
+    std::fs::write(w.repo.join(".git/worktrees/demo-auth/index"), "garbage").expect("write");
+    let mut bufs = Buffers::default();
+    stop(&w, &mut bufs, "auth").expect("stops");
+    assert!(worktree.is_dir());
+    let err = bufs.err.text();
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert!(err.starts_with("warning: kept worktree "), "{err}");
+    assert!(err.contains("could not check it: git "), "{err}");
+}

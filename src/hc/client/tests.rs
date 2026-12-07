@@ -490,3 +490,30 @@ fn a_failed_read_is_an_error() {
     })]);
     assert!(HcClient::new(&r).read("t7", 0).is_err());
 }
+
+#[test]
+fn a_signal_ended_hc_with_no_stderr_is_reported_as_ended_by_a_signal() {
+    let out = Output {
+        code: None,
+        stdout: String::new(),
+        stderr: "  \n".to_string(),
+    };
+    assert_eq!(error_parts(&out), (None, "ended by a signal".to_string()));
+
+    let r = FakeRunner::new([Ok(out)]);
+    let err = HcClient::new(&r).get("t1").expect_err("fails");
+    assert!(
+        matches!(&err, Error::Hc { kind: None, message, .. } if message == "ended by a signal"),
+        "{err}"
+    );
+}
+
+#[test]
+fn an_hc_that_exits_non_zero_with_no_stderr_names_the_exit_code() {
+    let out = Output {
+        code: Some(7),
+        stdout: String::new(),
+        stderr: String::new(),
+    };
+    assert_eq!(error_parts(&out), (None, "exited with 7".to_string()));
+}

@@ -30,7 +30,7 @@ worktrees in the flock `2026-12-05-crook-dev` were kept for that reason alone. T
 
 ## Considered options
 
-- Follow git, plus the branch check and two filesystem checks before any git call: a worktree with a `.git` entry
+- Follow git, plus the branch check and two filesystem checks before any git call in it: a worktree with a `.git` entry
   below its root, or with a root `.git` crook cannot vouch for, is kept.
 - Follow git, plus the branch check, git tests inside each nested repository, and a guard against commands that git
   config can run.
@@ -93,8 +93,8 @@ same as a `.gitignore` entry.
 - **A `.git` entry below the worktree root.** git does not look inside an ignored directory. A clone under an
   ignored `vendor/`, with a commit that exists nowhere else, makes `git status` print nothing, and
   `git worktree remove` deletes it (exit 0). crook keeps the worktree instead.
-- **The root `.git`.** crook keeps a worktree whose own `.git` does not lead to the repository's
-  `.git/worktrees/`.
+- **The root `.git`.** crook keeps a worktree whose own `.git` does not lead to the `worktrees/` folder of the
+  repository's common git directory.
 - **Refusals crook cannot predict (git's, not a crook rule).** git refuses to remove a locked worktree ("fatal:
   cannot remove a locked working tree", two lines, exit 128), and one with a submodule that was initialised and then
   deinitialised ("fatal: working trees containing submodules cannot be moved or removed", exit 128). crook's checks
@@ -103,16 +103,34 @@ same as a `.gitignore` entry.
 
 ### The filesystem checks
 
-crook makes both checks with filesystem calls only. When either fails, crook keeps the worktree, says why on one
-line and runs no git there.
+crook first asks the repository, not the child's worktree, where its common git directory is:
+`git -C <repo> rev-parse --path-format=absolute --git-common-dir`. It then makes both checks with filesystem calls
+only. When either fails, crook keeps the worktree, says why on one line and runs no git there. If the question to the
+repository fails, crook keeps the worktree too.
 
 1. **The root `.git`.** It must be a regular file, read without following a symlink. The path on its `gitdir:` line,
-   canonicalised, must name a folder directly under the repository's `.git/worktrees/`. A relative path is resolved
-   against the worktree's folder: with `worktree.useRelativePaths=true`, git writes
-   `gitdir: ../../.git/worktrees/<name>`.
+   canonicalised, must name a folder directly under `<common dir>/worktrees/`, canonicalised too. A relative
+   `gitdir:` is resolved against the worktree's folder: with `worktree.useRelativePaths=true`, git writes one.
 2. **No other `.git`.** No entry named `.git`, of any type (a folder, a file or a symlink), sits anywhere under the
    worktree other than at its root. This includes a submodule's. The walk does not follow symlinks and does not
    enter a `.git`. A directory it cannot read also keeps the worktree.
+
+The common git directory is `<repo>/.git` only in a plain checkout. Tested, with the child's `gitdir:` in each case
+directly under `<common dir>/worktrees/`:
+
+| `--repo` is | Its `.git` | Common git directory |
+| --- | --- | --- |
+| A plain repository | a folder | `<repo>/.git` |
+| A linked worktree | a file | the main repository's `.git` |
+| A submodule | a file | `<superproject>/.git/modules/<name>` |
+| A `--separate-git-dir` repository, or a linked worktree of one | a file | the separate folder |
+| A linked worktree of a bare repository | a file | the bare folder |
+
+The question must never be asked from inside the child's worktree: with its `.git` replaced by `git init`, it
+answers with the child's own folder. With `--repo` a linked worktree, each of these failed check 1: the
+child's `.git` replaced by `git init`; a `gitdir:` that names a git directory inside the worktree, directly, through a
+look-alike `worktrees/` folder, through `..` from `<common dir>/worktrees/` or through a symlink; a symlinked
+`.git`; the common directory itself; a folder one level too deep; a path that does not exist; and no `.git`.
 
 What the checks stop, run against the `git status` call that `main` makes today:
 
@@ -202,8 +220,9 @@ git+file://…` (npm 11.21.3), `uv init sub` and `cargo new sub` (cargo 1.100.1)
 ### Where the build child must change
 
 - `src/git.rs`, `removal_blockers`:
-  - Make the two filesystem checks first, before the `rev-parse --show-toplevel` call. If either gives a reason,
-    return the reasons and run no git. Put the walk in a helper that runs no git.
+  - First ask `repo` for its common git directory, with `rev-parse --path-format=absolute --git-common-dir` run in
+    `repo`. Then make the two filesystem checks, before the `rev-parse --show-toplevel` call. If either gives a
+    reason, return the reasons and run no git in the worktree. Put the walk in a helper that runs no git.
   - Remove `--ignored=matching` from the `git status` call.
   - Remove the `!l.starts_with("!!")` condition from the "uncommitted changes" test.
   - Remove the `!!` reason, the `ignored_reason` function and `NAMED_IGNORED`.
@@ -217,11 +236,13 @@ git+file://…` (npm 11.21.3), `uv init sub` and `cargo new sub` (cargo 1.100.1)
   worktree. Add tests for:
   - an ignored file inside an untracked folder, and an untracked nested repository;
   - check 1: a missing `.git`, a `.git` folder, a symlinked `.git`, a file with no `gitdir:` line, and a `gitdir:`
-    outside `.git/worktrees/` or deeper than one level below it each keep the worktree; a relative `gitdir:` passes;
+    outside `<common dir>/worktrees/` or deeper than one level below it each keep the worktree; a relative `gitdir:`
+    passes; so does the worktree of a plain repository, a linked worktree, a submodule and a `--separate-git-dir`
+    repository;
   - check 2: a clean clone under an ignored `vendor/`; a `.git` that is a folder, a file and a symlink; an
     initialised submodule; an unreadable directory; a symlink to a repository is not followed; a never-initialised
     submodule does not keep the worktree;
-  - no git runs in the worktree when either check fails (assert on the runner's calls);
+  - no git runs with the worktree as its folder when either check fails (assert on the runner's calls);
   - the warning: one line per removal; a newline in a path or in git's two-line locked-worktree message becomes a
     space, and so does one in the `Err` branch of `retire_worktree`; more than three paths give three reasons sorted
     by relative path and `and <n> more nested paths`.
@@ -253,8 +274,6 @@ The Flock window toast in `mod/` lists the `kept worktree` lines as they come, s
 - Bad, because any `.git` below the root keeps the worktree, even a clean clone that a tool made, such as the
   Terraform and pip cases under "The child skill". The maintainer cleans these by hand.
 - Bad, because a worktree with an initialised submodule is always kept.
-- Bad, because if the repository's own `.git` is not a folder (for example `--repo` names a linked worktree), a
-  child's `gitdir:` does not lie under it, and check 1 keeps every worktree of that repository.
 - Bad, because the checks see only entries named `.git`. A bare repository under an ignored path, with a commit that
   exists nowhere else, is deleted (tested, exit 0). A symlink to a repository elsewhere loses only the link.
 - Bad, because config outside the worktree can still run a file inside it (see "Trust model").

@@ -50,6 +50,7 @@ behave, so they need a decision first.
 - A separate reviewer child, spawned by the coordinator after the author child finishes.
 - The author child reviews its own work, with a fresh subagent per round.
 - The coordinator reviews the diff itself.
+- The same reviewer keeps its context and re-reviews.
 - The maintainer reviews everything by hand, with no review step in crook.
 
 ## Decision outcome
@@ -239,8 +240,8 @@ request (`mergeable: CONFLICTING`, `mergeStateStatus: DIRTY`) runs no CI and is 
 The author child, once the coordinator tells it that the review and CI have both passed, because the author owns
 the branch. Before it sends that message, the coordinator checks, in this order:
 
-1. The reviewer's latest result says `Verdict: pass` and carries `Reviewed: <SHA>`, and the maintainer has heard the
-   findings, including any accepted as is.
+1. The result of the latest reviewer of that pull request says `Verdict: pass` and carries `Reviewed: <SHA>`, and
+   the maintainer has heard the findings, including any accepted as is.
 2. It reads the pull request as above. The head must equal the SHA in `Reviewed:`. If it differs, the author pushed
    after the review: nothing is marked ready, and the coordinator goes back to the review step, with a new reviewer.
 3. CI has passed on that head, as defined above. `pending` is not a pass: the coordinator tells the maintainer, does
@@ -347,11 +348,11 @@ handover), and keep `child-no-push-in-worktree`, which this ADR leaves out of sc
 - Good, because every child's repository change gets a second, cold reading before the maintainer sees it ready.
 - Good, because the author keeps its context and fixes its own findings.
 - Good, because the maintainer decides each review's cost, and may answer once for the flock.
-- Bad, because without standing consent the maintainer is asked at every round.
 - Good, because ready means reviewed and green on one named commit.
 - Good, because every round is a cold reading, and what earlier rounds learned is on disk.
 - Bad, because every round costs a new session, which reads the whole change again. So does a push that only fixes
   CI.
+- Bad, because without standing consent the maintainer is asked at every round.
 - Bad, because the handover is more writing for the author, the reviewer and the coordinator.
 - Bad, because the author child stays live longer, holding its worktree and context until the pull request is ready.
 - Bad, because the reviewer's read-only status rests on its instructions, as all child limits do today (0006).
@@ -384,6 +385,11 @@ handover), and keep `child-no-push-in-worktree`, which this ADR leaves out of sc
 - Good, because there is no new session.
 - Bad, because the coordinator reads a diff into the context it must keep small
   ([0003](0003-coordinator-session-delegates-to-children.md)), and its skill says it does not do delegated work.
+
+### The same reviewer keeps its context and re-reviews
+
+- Good, because it already knows the change, so a later round costs less.
+- Bad, because it tends to tick off its own list (see the pull request 21 observation below).
 
 ### The maintainer reviews everything by hand
 

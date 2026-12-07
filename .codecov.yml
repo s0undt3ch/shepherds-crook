@@ -9,8 +9,10 @@
 codecov:
   notify:
     # Hold every status and comment until ci.yml's `codecov-notify` job,
-    # which runs after all test jobs, says the uploads are in. Without this,
-    # statuses are computed from the first uploads and can stay stale.
+    # which runs after all test jobs, says the uploads are in. The upload count
+    # differs between runs with and without macOS, so `after_n_builds` can't
+    # express it; without this, statuses are computed from the first uploads
+    # and can stay stale.
     manual_trigger: true
 
 coverage:
@@ -40,6 +42,14 @@ coverage:
         threshold: 0%
         if_not_found: success
         if_ci_failed: error
+
+# A pull request without the `ci:full-build` label and without Rust changes skips the macOS job, so it
+# uploads no `macos` report. Carrying the flag forward from the last commit that had one keeps the
+# project and component statuses comparing like with like.
+flag_management:
+  individual_flags:
+    - name: macos
+      carryforward: true
 
 # Per-component ratcheting. Each component gets an independent `auto` project
 # status, so one module can't hide behind gains elsewhere. Paths follow the binary plan's layout.
@@ -113,5 +123,3 @@ comment:
   behavior: default
   # Post even when there's no coverage delta: one permanent surface for the numbers.
   require_changes: false
-  # One Rust report per OS (2), the tools and the mod.
-  after_n_builds: 4

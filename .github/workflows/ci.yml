@@ -5,10 +5,18 @@ on:
   push:
     branches: [main]
   pull_request:
+    # Adding the `ci:full-build` label starts a run that includes macOS. Every other label event is ignored:
+    # `prepare-ci` and `pre-commit` skip, and every job that needs `prepare-ci` with them, and it has a group of its own so it cannot cancel the PR's real run. Removing
+    # `ci:full-build` is ignored too, so a run in progress carries on.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 concurrency:
   # A new push to a PR cancels that PR's older runs. Runs on main never cancel each other.
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.repository }}-${{ github.head_ref || github.run_id }}
+  # An ignored label event (the `if` of `prepare-ci` and `pre-commit`) gets its own group.
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name }}-${{ github.repository }}-${{
+    (github.event.action == 'unlabeled' || (github.event.action == 'labeled' && github.event.label.name != 'ci:full-build'))
+    && github.run_id || github.head_ref || github.run_id }}
   cancel-in-progress: ${{ !contains(github.ref, 'refs/heads/main') }}
 
 permissions: {}
@@ -24,6 +32,9 @@ env:
 jobs:
   pre-commit:
     name: Pre-commit
+    # Independent of `prepare-ci`, so its findings arrive even when that job is broken. It therefore carries
+    # its own copy of the ignored label filter.
+    if: ${{ !(github.event.action == 'unlabeled' || (github.event.action == 'labeled' && github.event.label.name != 'ci:full-build')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -71,6 +82,8 @@ jobs:
 
   plugin-check:
     name: Plugin checks
+    needs:
+      - prepare-ci
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -122,6 +135,8 @@ jobs:
 
   mod-check:
     name: Mod checks
+    needs:
+      - prepare-ci
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -175,6 +190,8 @@ jobs:
 
   test-linux:
     name: Test (Linux)
+    needs:
+      - prepare-ci
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -207,7 +224,9 @@ jobs:
         run: rustup component add llvm-tools-preview
 
       - id: rust-version-checksum
-        run: echo "version-sha256sum=$(rustc --version | shasum -a 256 | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+        run: |
+          if command -v sha256sum >/dev/null 2>&1; then sha=(sha256sum); else sha=(shasum -a 256); fi
+          echo "version-sha256sum=$(rustc --version | "${sha[@]}" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Cache `~/.cargo`
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -261,6 +280,10 @@ jobs:
 
   test-macos:
     name: Test (macOS)
+    # Skips a pull request that neither changes Rust nor carries the label.
+    if: needs.prepare-ci.outputs.run-macos == 'true'
+    needs:
+      - prepare-ci
     runs-on: macos-15
     timeout-minutes: 40
     permissions:
@@ -293,7 +316,9 @@ jobs:
         run: rustup component add llvm-tools-preview
 
       - id: rust-version-checksum
-        run: echo "version-sha256sum=$(rustc --version | shasum -a 256 | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+        run: |
+          if command -v sha256sum >/dev/null 2>&1; then sha=(sha256sum); else sha=(shasum -a 256); fi
+          echo "version-sha256sum=$(rustc --version | "${sha[@]}" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Cache `~/.cargo`
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -347,6 +372,8 @@ jobs:
 
   test-tools:
     name: Test (tools)
+    needs:
+      - prepare-ci
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -404,11 +431,15 @@ jobs:
 
   prepare-ci:
     name: Prepare CI
+    # Every job but `pre-commit` and the gate needs this one: if it fails or is skipped, they do not run.
+    # It skips an ignored label event (see `on.pull_request`).
+    if: ${{ !(github.event.action == 'unlabeled' || (github.event.action == 'labeled' && github.event.label.name != 'ci:full-build')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
     outputs:
+      run-macos: ${{ steps.targets.outputs.run-macos }}
       targets: ${{ steps.targets.outputs.targets }}
       # Mirror env.CACHE_SEED / env.MISE_VERSION: a workflow-call `with:` block
       # can't read `env`, so the build job reads these outputs instead.
@@ -422,6 +453,8 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # `toolr ci targets` diffs the pull request's base and head commits.
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Load shared env vars
@@ -445,6 +478,8 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: List the build targets
+        # Also the one place that decides whether the macOS jobs run (`run-macos`); the reason is in the
+        # step summary.
         id: targets
         run: toolr ci targets
 
@@ -462,7 +497,7 @@ jobs:
 
   build-binary-archive:
     name: Build (binary)
-    # The release-shaped build, on the prepared release patch. On PRs `toolr ci targets` leaves out Intel macOS.
+    # The release-shaped build, on the prepared release patch. On PRs `toolr ci targets` leaves out Intel macOS, and arm64 macOS when macOS does not run.
     needs:
       - prepare-ci
       - prepare-release
@@ -575,11 +610,13 @@ jobs:
     name: Codecov Notify
     # `.codecov.yml` sets `manual_trigger`, but a test-results upload notifies
     # anyway, so those are uploaded here too, after every coverage upload.
-    if: ${{ !cancelled() }}
+    # `prepare-ci` is skipped on an ignored label event, so this is too.
+    if: ${{ !cancelled() && needs.prepare-ci.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs:
       - mod-check
+      - prepare-ci
       - test-linux
       - test-macos
       - test-tools
@@ -620,7 +657,11 @@ jobs:
     # skipped because an upstream dependency failed reports `skipped`, not
     # `failure`, so a failure is only visible here on the job that directly
     # failed. `toolr pre-commit check-gate-needs` keeps the list complete.
-    name: ${{ format('Set the {0}({1}) Pipeline Exit Status', github.workflow, github.event_name) }}
+    # An ignored label run renames it: a skipped check under the required name would count as passing.
+    name: >-
+      ${{ (github.event.action == 'unlabeled' || (github.event.action == 'labeled' && github.event.label.name != 'ci:full-build'))
+      && format('Ignored label event ({0})', github.event.label.name)
+      || format('Set the {0}({1}) Pipeline Exit Status', github.workflow, github.event_name) }}
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

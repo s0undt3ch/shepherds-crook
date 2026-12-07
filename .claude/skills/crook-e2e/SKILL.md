@@ -10,8 +10,8 @@ scripts in `scripts/e2e/`, which call `hc` and `crook` on a scratch core of thei
 `hc`, `git`, `ps` and Claude's transcripts show, never on what a model says: a coordinator has reported children
 "running" while they sat at a trust dialog.
 
-macOS or Linux with `lsof`, `jq`, `git`, `shasum`, `hc` and `toolr`. The release plan's "E2E harness" section is
-the spec; the scenario numbers below (S1 to S14) are its.
+macOS or Linux with `lsof`, `jq`, `git`, `sha256sum` or `shasum`, `hc` and `toolr`. The release plan's "E2E harness"
+section is the spec; the scenario numbers below (S1 to S14) are its.
 
 ## Limits (non-negotiable)
 

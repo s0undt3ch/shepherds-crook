@@ -68,34 +68,149 @@ class Target(NamedTuple):
     # False keeps a slow-queue runner off pull requests. Pushes to main and releases always build
     # and smoke every target.
     on_prs: bool = True
+    # True for a target built on a macOS runner: a pull request builds it only when `_run_macos` says so.
+    macos: bool = False
 
 
 # Q31: Linux (musl) and macOS, each on x86_64 and aarch64.
 TARGETS = (
     Target("x86_64-unknown-linux-musl", "ubuntu-latest"),
     Target("aarch64-unknown-linux-musl", "ubuntu-24.04-arm"),
-    Target("aarch64-apple-darwin", "macos-15"),
-    Target("x86_64-apple-darwin", "macos-15-intel", on_prs=False),
+    Target("aarch64-apple-darwin", "macos-15", macos=True),
+    Target("x86_64-apple-darwin", "macos-15-intel", on_prs=False, macos=True),
 )
+
+
+# A pull request that changes one of these runs the macOS jobs (see `_run_macos`). Anything that changes what
+# the Rust build or the Rust tests compile or read, or how CI runs them.
+RUST_FILE_NAMES = frozenset(
+    {"Cargo.toml", "Cargo.lock", "build.rs", "clippy.toml", "mise.toml", "mise.lock", "mise.ci.toml", "mise.ci.lock"}
+)
+RUST_FILE_GLOBS = ("*.rs", "rust-toolchain*")
+RUST_PATH_PREFIXES = (
+    ".cargo/",
+    ".config/nextest.toml",
+    # The tests read the plugin, the mod and the schemas through CARGO_MANIFEST_DIR, and
+    # `src/launch/tests.rs` includes `plugin/evals/_lib/crook-stub.sh`.
+    "plugin/",
+    "mod/",
+    "schema/",
+    "tests/fixtures/",
+    "tests/common/",
+    # The smoke jobs run it on every platform, macOS bash 3.2 included.
+    "scripts/smoke-archive.sh",
+)
+FULL_BUILD_LABEL = "ci:full-build"
+
+
+def _is_rust_path(path: str) -> bool:
+    """True when a change to `path` can change a Rust build or test result."""
+    name = PurePosixPath(path).name
+    return (
+        name in RUST_FILE_NAMES
+        or any(fnmatch.fnmatchcase(name, glob) for glob in RUST_FILE_GLOBS)
+        or any(path.startswith(prefix) for prefix in RUST_PATH_PREFIXES)
+    )
+
+
+def _pr_payload() -> dict[str, object]:
+    """The `pull_request` object of the GitHub event payload (`GITHUB_EVENT_PATH`), or `{}` when unreadable."""
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if not event_path:
+        return {}
+    try:
+        event = json.loads(Path(event_path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    pr = event.get("pull_request") if isinstance(event, dict) else None
+    return pr if isinstance(pr, dict) else {}
+
+
+def _pr_labels(pr: dict[str, object]) -> set[str]:
+    labels = pr.get("labels")
+    if not isinstance(labels, list):
+        return set()
+    return {label.get("name", "") for label in labels if isinstance(label, dict)}
+
+
+def _pr_changed_paths(ctx: Context, pr: dict[str, object]) -> list[str] | None:
+    """The paths the pull request changes from the merge base, or `None` when they can't be listed."""
+    shas = []
+    for side in ("base", "head"):
+        ref = pr.get(side)
+        sha = ref.get("sha") if isinstance(ref, dict) else None
+        if not sha:
+            return None
+        shas.append(sha)
+    try:
+        done = ctx.run(
+            "git",
+            "diff",
+            "--name-only",
+            # Without it a rename out of a Rust path lists only the new name.
+            "--no-renames",
+            "-z",
+            f"{shas[0]}...{shas[1]}",
+            capture_output=True,
+            stream_output=False,
+        )
+    except CommandError:
+        return None
+    if done.returncode != 0:
+        return None
+    return [name for name in done.stdout.read().split("\0") if name]
+
+
+def _run_macos(ctx: Context) -> tuple[bool, str]:
+    """Whether this run includes the macOS jobs, and why.
+
+    True on every event but a pull request. On a pull request it is true when the pull request carries the
+    `ci:full-build` label, or changes a file that `RUST_FILE_NAMES`, `RUST_FILE_GLOBS` or `RUST_PATH_PREFIXES`
+    names, or when the changed files can't be listed: a wrong skip hides breakage, a wrong run only costs
+    runner minutes.
+    """
+    if os.environ.get("GITHUB_EVENT_NAME") != "pull_request":
+        return True, "not a pull request"
+    pr = _pr_payload()
+    if FULL_BUILD_LABEL in _pr_labels(pr):
+        return True, f"the pull request carries the {FULL_BUILD_LABEL} label"
+    paths = _pr_changed_paths(ctx, pr)
+    if paths is None:
+        return True, "the pull request's changed files can't be listed"
+    for path in paths:
+        if _is_rust_path(path):
+            return True, f"the pull request changes Rust files, for example {path}"
+    return False, "no Rust file changed"
 
 
 @group.command
 def targets(ctx: Context) -> None:
-    """Print the build targets as JSON, and set them as the `targets` step output.
+    """Print the build targets as JSON, and set the `targets` and `run-macos` step outputs.
 
-    The one list the CI and release builds, and their smoke jobs, all read. On a pull request
-    (`GITHUB_EVENT_NAME=pull_request`) it leaves out the targets marked `on_prs=False`. The JSON goes
-    to stdout as one plain line, so it can be piped.
+    The one list the CI and release builds, and their smoke jobs, all read, and the one place that decides
+    whether the macOS jobs run (see `_run_macos`). On a pull request (`GITHUB_EVENT_NAME=pull_request`) the
+    list leaves out the targets marked `on_prs=False`, and the macOS ones when macOS does not run. The JSON
+    goes to stdout as one plain line, so it can be piped; the reason goes to the job's step summary.
     """
     pull_request = os.environ.get("GITHUB_EVENT_NAME") == "pull_request"
+    run_macos, reason = _run_macos(ctx)
     payload = json.dumps(
-        [{"triple": t.triple, "runner": t.runner} for t in TARGETS if t.on_prs or not pull_request],
+        [
+            {"triple": t.triple, "runner": t.runner}
+            for t in TARGETS
+            if not pull_request or (t.on_prs and (run_macos or not t.macos))
+        ],
         separators=(",", ":"),
     )
+    flag = "true" if run_macos else "false"
     output = os.environ.get("GITHUB_OUTPUT")
     if output:
         with Path(output).open("a", encoding="utf-8") as fh:
-            fh.write(f"targets={payload}\n")
+            fh.write(f"targets={payload}\nrun-macos={flag}\n")
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with Path(summary).open("a", encoding="utf-8") as fh:
+            fh.write(f"macOS jobs: `{flag}` ({reason})\n")
     ctx.print(payload, markup=False, highlight=False, emoji=False, soft_wrap=True)
 
 

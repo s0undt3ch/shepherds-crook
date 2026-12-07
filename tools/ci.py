@@ -97,6 +97,8 @@ RUST_PATH_PREFIXES = (
     "schema/",
     "tests/fixtures/",
     "tests/common/",
+    # The smoke jobs run it on every platform, macOS bash 3.2 included.
+    "scripts/smoke-archive.sh",
 )
 FULL_BUILD_LABEL = "ci:full-build"
 

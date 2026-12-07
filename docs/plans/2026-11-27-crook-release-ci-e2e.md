@@ -153,7 +153,7 @@ Needs the binary plan's first `Cargo.toml` and an empty `main.rs`.
 | Task | Files | ADRs | Check | Done when |
 | --- | --- | --- | --- | --- |
 | M1.1 Test jobs on Linux and macOS | `.github/workflows/ci.yml`, `.config/nextest.toml` | 0022 | Workflow run | `cargo llvm-cov nextest --profile ci` and `cargo nextest run --release --run-ignored only` pass on both. On a pull request macOS runs only when the pull request changes Rust code (`toolr ci targets`) or carries the `ci:full-build` label; on `main` it always runs (D150) |
-| M1.2 Coverage upload | `.codecov.yml`, `.github/actions/codecov-*`, `mise.ci.toml`, `mise.ci.lock` | 0022 | Codecov PR comment | One comment with linux, macos and tools flags; `codecov-notify` runs last |
+| M1.2 Coverage upload | `.codecov.yml`, `.github/actions/codecov-*`, `mise.ci.toml`, `mise.ci.lock` | 0022 | Codecov PR comment | One comment with linux, tools and mod flags, and macos when that job ran (a carried-forward flag is not shown); `codecov-notify` runs last |
 | M1.3 Tools tests job | `.github/workflows/ci.yml` | 0022 | Workflow run | `test-tools` uploads `coverage/tools.xml` |
 | M1.4 CodeQL for Rust | `.github/workflows/codeql.yml`, `.github/codeql/codeql-config.yml` | 0022 | Workflow run | `rust` analysis passes; test paths ignored |
 | M1.5 Gate job | `.github/workflows/ci.yml` | 0022 | `toolr pre-commit check-gate-needs` | The gate needs every job |

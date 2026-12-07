@@ -497,7 +497,7 @@ jobs:
 
   build-binary-archive:
     name: Build (binary)
-    # The release-shaped build, on the prepared release patch. On PRs `toolr ci targets` leaves out Intel macOS.
+    # The release-shaped build, on the prepared release patch. On PRs `toolr ci targets` leaves out Intel macOS, and arm64 macOS when macOS does not run.
     needs:
       - prepare-ci
       - prepare-release

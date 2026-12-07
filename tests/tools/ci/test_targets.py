@@ -83,6 +83,8 @@ def test_targets_without_github_output(tmp_path: Path, monkeypatch: pytest.Monke
     ("path", "is_rust"),
     [
         ("src/hc.rs", True),
+        ("scripts/smoke-archive.sh", True),
+        (".github/env", False),
         ("tests/cli.rs", True),
         ("Cargo.toml", True),
         ("Cargo.lock", True),
@@ -105,9 +107,9 @@ def test_rust_paths(path: str, is_rust: bool) -> None:
 
 def _git_stub(changed: list[str], returncode: int = 0):
     def run(cmdline: tuple[str, ...], **_kwargs: object):
-        assert cmdline[:3] == ("git", "diff", "--name-only")
-        # Without it a rename out of a Rust path lists only the new name.
-        assert "--no-renames" in cmdline
+        # All of it: the range is from the merge base, `-z` is what the parser splits on, and without
+        # `--no-renames` a rename out of a Rust path lists only the new name.
+        assert cmdline == ("git", "diff", "--name-only", "--no-renames", "-z", "b...h")
         return make_command_result(
             args=list(cmdline), stdout="\0".join(changed) + "\0", stderr="boom", returncode=returncode
         )

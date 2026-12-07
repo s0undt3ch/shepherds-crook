@@ -147,7 +147,7 @@ A person attends to every kept worktree.
 
 ### Trust model
 
-crook does not run git on config that sits inside the child's worktree. That is all it claims.
+When it removes a worktree, crook does not run git on config that sits inside it. That is all it claims.
 
 It does not defend against a child that can run commands, which is the maintainer's own user
 ([0006](0006-no-child-restrictions-initially.md): children have no permission rules). It does not defend against
@@ -182,8 +182,8 @@ not, and `git worktree remove` deletes it. `main` does the same today, and crook
 
 ### The child skill
 
-A child never clones or initialises a repository inside its worktree. The one exception is a git submodule that the
-task needs, which keeps the worktree for the maintainer. Scratch repositories and clones go in any folder outside
+A child never clones or initialises a repository inside its worktree. The one exception is a git submodule, and an
+initialised one keeps the worktree for the maintainer. Scratch repositories and clones go in any folder outside
 the worktree, such as the child's session scratchpad (the directory Claude Code names in the session's environment,
 which needs no permission prompt); the repository's `CLAUDE.md` also allows `$TMPDIR/crook-e2e-*` folders. A clone
 there is disposable, because a reboot or a cleanup can clear it. A child that has something that must outlive it
@@ -231,7 +231,7 @@ git+file://…` (npm 11.21.3), `uv init sub` and `cargo new sub` (cargo 1.100.1)
 - `plugin/skills/crook-child/SKILL.md`, "Work in your folder": replace the bullet that says crook keeps the
   worktree for ignored files such as `target/` with: crook deletes ignored files with the worktree, so commit
   anything you need or write it outside the worktree. Add a bullet: never clone or initialise a repository
-  inside your worktree, except a git submodule the task needs; put scratch repositories and clones in any folder
+  inside your worktree, except a git submodule; put scratch repositories and clones in any folder
   outside it, such as your session scratchpad, and say they are disposable. A child with something that must
   outlive it asks the maintainer through the question tool.
 - `docs/plans/build-log.md`: D23 is superseded by this ADR. The build child adds an entry for the change. This

@@ -152,7 +152,7 @@ Needs the binary plan's first `Cargo.toml` and an empty `main.rs`.
 
 | Task | Files | ADRs | Check | Done when |
 | --- | --- | --- | --- | --- |
-| M1.1 Test jobs on Linux and macOS | `.github/workflows/ci.yml`, `.config/nextest.toml` | 0022 | Workflow run | `cargo llvm-cov nextest --profile ci` and `cargo nextest run --release --run-ignored only` pass on both. On a pull request macOS runs only when the pull request changes Rust code (`toolr ci run-macos`) or carries the `ci:full-build` label; on `main` it always runs (D149) |
+| M1.1 Test jobs on Linux and macOS | `.github/workflows/ci.yml`, `.config/nextest.toml` | 0022 | Workflow run | `cargo llvm-cov nextest --profile ci` and `cargo nextest run --release --run-ignored only` pass on both. On a pull request macOS runs only when the pull request changes Rust code (`toolr ci run-macos`) or carries the `ci:full-build` label; on `main` it always runs (D150) |
 | M1.2 Coverage upload | `.codecov.yml`, `.github/actions/codecov-*`, `mise.ci.toml`, `mise.ci.lock` | 0022 | Codecov PR comment | One comment with linux, macos and tools flags; `codecov-notify` runs last |
 | M1.3 Tools tests job | `.github/workflows/ci.yml` | 0022 | Workflow run | `test-tools` uploads `coverage/tools.xml` |
 | M1.4 CodeQL for Rust | `.github/workflows/codeql.yml`, `.github/codeql/codeql-config.yml` | 0022 | Workflow run | `rust` analysis passes; test paths ignored |
@@ -201,7 +201,7 @@ Needs: the binary prints `crook <version>` for `--version`, has `completion prin
 | Task | Files | ADRs | Check | Done when |
 | --- | --- | --- | --- | --- |
 | M4.1 One staging command | `tools/ci.py` (`stage-archive`), tests | 0019, 0022 | Unit test stages into a temp dir | Writes `crook-<version>-<triple>/` with `crook`, `plugin/`, `mod/`, `LICENSE`, `README.md` and `CHANGELOG.md` when present. CI and the e2e harness both use it |
-| M4.2 Build job uses it | `.github/workflows/_build-binary-archive.yml` | 0019 | Workflow run | Archives for every target in `toolr ci targets`: Linux (musl) and macOS, each on x86_64 and aarch64 (Q31). On a pull request `toolr ci targets` leaves out the macOS targets unless `run-macos` says they run (D149). Not attested here: the release attests in a job that runs no project code (D110) |
+| M4.2 Build job uses it | `.github/workflows/_build-binary-archive.yml` | 0019 | Workflow run | Archives for every target in `toolr ci targets`: Linux (musl) and macOS, each on x86_64 and aarch64 (Q31). On a pull request `toolr ci targets` leaves out the macOS targets unless `run-macos` says they run (D150). Not attested here: the release attests in a job that runs no project code (D110) |
 | M4.3 Archive layout check | `tools/ci.py` (`archive-check`), `.github/workflows/ci.yml` | 0019 | Fixture tarballs: one good, one without `mod/` | Each tarball has exactly one top folder holding `crook`, `plugin/.claude-plugin/plugin.json` and `mod/mod.json`. mise strips a lone top folder (spike 18), so these land next to `crook` |
 | M4.4 Packslip check | `tools/ci.py` (`packslip-check`) | 0019, 0020 | Existing tests, updated | One `crook` bin per artifact; Linux is musl; no `skill` resources (they would install user-wide, against 0019); the completion resource lists bash, zsh and fish |
 | M4.5 Smoke the shipped archive | `.github/workflows/_smoke-binary-archive.yml` | 0019, 0020 | Workflow run on each target | See the list below |

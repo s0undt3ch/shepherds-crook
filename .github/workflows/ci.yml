@@ -433,7 +433,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      run-macos: ${{ steps.run-macos.outputs.run-macos }}
+      run-macos: ${{ steps.targets.outputs.run-macos }}
       targets: ${{ steps.targets.outputs.targets }}
       # Mirror env.CACHE_SEED / env.MISE_VERSION: a workflow-call `with:` block
       # can't read `env`, so the build job reads these outputs instead.
@@ -447,7 +447,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # `run-macos` diffs the pull request's base and head commits.
+          # `toolr ci targets` diffs the pull request's base and head commits.
           fetch-depth: 0
           persist-credentials: false
 
@@ -462,16 +462,6 @@ jobs:
         with:
           cache-prefix: ${{ env.CACHE_SEED }}|setup-toolr|prepare-ci
 
-      # The one place that decides whether the macOS jobs run: test-macos, and the macOS entries of the
-      # build and smoke matrices below, which `toolr ci targets` drops when it says no.
-      - name: Decide whether the macOS jobs run
-        id: run-macos
-        env:
-          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: toolr ci run-macos
-
       - name: Expose the cache seed and mise version
         id: expose
         run: |
@@ -482,9 +472,9 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: List the build targets
+        # Also the one place that decides whether the macOS jobs run (`run-macos`); the reason is in the
+        # step summary.
         id: targets
-        env:
-          RUN_MACOS: ${{ steps.run-macos.outputs.run-macos }}
         run: toolr ci targets
 
   # The release a dispatch would make now, prepared but never pushed, so every run rehearses it (D124).

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,6 @@ from toolr.testing import make_context
 from toolr.utils.command import CommandError
 
 from tools.ci import _is_rust_path
-from tools.ci import run_macos
 from tools.ci import targets
 
 TARGETS = [
@@ -27,8 +27,8 @@ PR_TARGETS = TARGETS[:3]
 
 @pytest.fixture(autouse=True)
 def _no_event(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GITHUB_EVENT_NAME", raising=False)
-    monkeypatch.delenv("RUN_MACOS", raising=False)
+    for name in ("GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "GITHUB_STEP_SUMMARY"):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.mark.parametrize(
@@ -52,29 +52,6 @@ def test_pull_requests_skip_slow_targets(
     assert json.loads(ctx.stdout) == expected
 
 
-@pytest.mark.parametrize(
-    ("event", "run_macos", "expected"),
-    [
-        ("pull_request", "false", TARGETS[:2]),
-        ("pull_request", "true", PR_TARGETS),
-        ("push", "false", TARGETS),
-    ],
-)
-def test_run_macos_false_drops_macos_on_pull_requests_only(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    event: str,
-    run_macos: str,
-    expected: list[dict[str, str]],
-) -> None:
-    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
-    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
-    monkeypatch.setenv("RUN_MACOS", run_macos)
-    ctx = make_context(tmp_path)
-    targets(ctx)
-    assert json.loads(ctx.stdout) == expected
-
-
 def test_targets_prints_and_writes_step_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -87,7 +64,8 @@ def test_targets_prints_and_writes_step_output(
     printed = ctx.stdout
     assert printed.count("\n") == 1
     assert json.loads(printed) == TARGETS
-    earlier, line = output.read_text().splitlines()
+    earlier, line, macos = output.read_text().splitlines()
+    assert macos == "run-macos=true"
     assert earlier == "earlier=1"
     key, _, value = line.partition("=")
     assert key == "targets"
@@ -137,63 +115,66 @@ def _git_stub(changed: list[str], returncode: int = 0):
     return run
 
 
+def _pull_request(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, labels: list[str]) -> None:
+    event = tmp_path / "event.json"
+    pr = {"labels": [{"name": name} for name in labels], "base": {"sha": "b"}, "head": {"sha": "h"}}
+    event.write_text(json.dumps({"pull_request": pr}))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+
+
 @pytest.mark.parametrize(
-    ("event", "labels", "changed", "expected"),
+    ("labels", "changed", "flag", "expected"),
     [
-        ("push", [], [], "true"),
-        ("pull_request", ["ci:full-build"], ["README.md"], "true"),
-        ("pull_request", ["other"], ["README.md", ".github/workflows/ci.yml"], "false"),
-        ("pull_request", [], ["README.md", "src/hc.rs"], "true"),
+        (["ci:full-build"], ["README.md"], "true", PR_TARGETS),
+        (["other"], ["README.md", ".github/workflows/ci.yml"], "false", TARGETS[:2]),
+        ([], ["README.md", "src/hc.rs"], "true", PR_TARGETS),
     ],
 )
-def test_run_macos(
+def test_macos_on_pull_requests(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    event: str,
     labels: list[str],
     changed: list[str],
-    expected: str,
+    flag: str,
+    expected: list[dict[str, str]],
 ) -> None:
-    output = tmp_path / "github_output"
+    _pull_request(tmp_path, monkeypatch, labels)
+    output, summary = tmp_path / "output", tmp_path / "summary"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
-    monkeypatch.setenv("PR_LABELS", json.dumps(labels))
-    monkeypatch.setenv("PR_BASE_SHA", "b")
-    monkeypatch.setenv("PR_HEAD_SHA", "h")
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     ctx = make_context(tmp_path, run=_git_stub(changed))
-    run_macos(ctx)
-    assert output.read_text() == f"run-macos={expected}\n"
+    targets(ctx)
+    assert json.loads(ctx.stdout) == expected
+    assert output.read_text().splitlines()[1] == f"run-macos={flag}"
+    assert summary.read_text().startswith(f"macOS jobs: `{flag}`")
 
 
-def test_run_macos_fails_when_git_diff_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
-    monkeypatch.setenv("PR_LABELS", "[]")
-    monkeypatch.setenv("PR_BASE_SHA", "b")
-    monkeypatch.setenv("PR_HEAD_SHA", "h")
-    ctx = make_context(tmp_path, run=_git_stub([], returncode=128))
-    with pytest.raises(SystemExit) as exc:
-        run_macos(ctx)
-    assert exc.value.code == 1
+def _git_missing(cmdline: tuple[str, ...], **_kwargs: object) -> None:
+    raise CommandError(make_command_result(args=list(cmdline), stderr="no git", returncode=127))
 
 
-def test_run_macos_fails_when_git_cannot_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
-    monkeypatch.setenv("PR_LABELS", "[]")
-    monkeypatch.setenv("PR_BASE_SHA", "b")
-    monkeypatch.setenv("PR_HEAD_SHA", "h")
-
-    def run(cmdline: tuple[str, ...], **_kwargs: object) -> None:
-        raise CommandError(make_command_result(args=list(cmdline), stderr="no git", returncode=127))
-
-    ctx = make_context(tmp_path, run=run)
-    with pytest.raises(SystemExit) as exc:
-        run_macos(ctx)
-    assert exc.value.code == 1
-
-
-def test_run_macos_without_github_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("run", [_git_stub([], returncode=128), _git_missing])
+def test_macos_runs_when_the_diff_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run: Callable[..., object]
+) -> None:
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
-    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    _pull_request(tmp_path, monkeypatch, [])
+    ctx = make_context(tmp_path, run=run)
+    targets(ctx)
+    assert json.loads(ctx.stdout) == PR_TARGETS
+
+
+@pytest.mark.parametrize("payload", [None, "not json", "{}"])
+def test_macos_runs_without_a_readable_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, payload: str | None
+) -> None:
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    event = tmp_path / "event.json"
+    if payload is not None:
+        event.write_text(payload)
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
     ctx = make_context(tmp_path)
-    run_macos(ctx)
-    assert ctx.stdout.startswith("run-macos=true: ")
+    targets(ctx)
+    assert json.loads(ctx.stdout) == PR_TARGETS

@@ -224,7 +224,9 @@ jobs:
         run: rustup component add llvm-tools-preview
 
       - id: rust-version-checksum
-        run: echo "version-sha256sum=$(rustc --version | shasum -a 256 | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+        run: |
+          if command -v sha256sum >/dev/null 2>&1; then sha=(sha256sum); else sha=(shasum -a 256); fi
+          echo "version-sha256sum=$(rustc --version | "${sha[@]}" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Cache `~/.cargo`
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -314,7 +316,9 @@ jobs:
         run: rustup component add llvm-tools-preview
 
       - id: rust-version-checksum
-        run: echo "version-sha256sum=$(rustc --version | shasum -a 256 | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+        run: |
+          if command -v sha256sum >/dev/null 2>&1; then sha=(sha256sum); else sha=(shasum -a 256); fi
+          echo "version-sha256sum=$(rustc --version | "${sha[@]}" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Cache `~/.cargo`
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

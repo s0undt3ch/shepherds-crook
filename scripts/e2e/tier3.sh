@@ -43,7 +43,8 @@ case "$mode" in auto | default) ;; *) die "--permission-mode takes auto or defau
 if [ "$only_given" = 1 ]; then
   valid_only "$only" "$SCENARIOS" || die "--only takes names from: $SCENARIOS (got '$only')"
 fi
-for tool in hc jq git lsof toolr claude shasum; do command -v "$tool" >/dev/null || die "$tool is needed and not on PATH"; done
+for tool in hc jq git lsof toolr claude; do command -v "$tool" >/dev/null || die "$tool is needed and not on PATH"; done
+command -v sha256sum >/dev/null || command -v shasum >/dev/null || die "sha256sum or shasum is needed and not on PATH"
 [ -x "$binary" ] || die "no crook binary at $binary; run cargo build --release, or pass --binary"
 binary="$(cd "$(dirname "$binary")" && pwd -P)/$(basename "$binary")"
 
@@ -128,7 +129,7 @@ coord_sid() { jq -r '.coordinator.session_id' "$(roster "$1")"; }
 transcript() { case "$1" in '' | null) return 1 ;; esac; find "$CFG/projects" -name "$1.jsonl" 2>/dev/null | head -1; }
 # The text of the last assistant message.
 last_said() { jq -rs '[.[] | select(.type == "assistant") | [.message.content[]? | select(.type == "text") | .text] | select(length > 0) | join("\n")] | last // ""' "$1"; }
-sha_of() { shasum -a 256 "$1" | cut -c1-64; }
+sha_of() { sha256 "$1" | cut -c1-64; }
 mark_of() { jq -r --arg c "$2" '.[$c] // empty' "$(flock_dir "$1")/results/.delivered.json" 2>/dev/null; }
 result_status() { sed -n 's/^status: *//p' "$(res "$1" "$2")" 2>/dev/null | head -1; }
 result_is() { [ "$(result_status "$1" "$2")" = "$3" ]; }

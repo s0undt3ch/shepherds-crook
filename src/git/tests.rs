@@ -1409,6 +1409,114 @@ fn a_signed_stash_does_not_run_gpg_program() {
     });
 }
 
+/// Whether the git on this machine has `--no-lazy-fetch` (2.45 and later).
+fn git_has_no_lazy_fetch() -> bool {
+    Command::new("git")
+        .args(["--no-lazy-fetch", "version"])
+        .output()
+        .expect("git")
+        .status
+        .success()
+}
+
+#[test]
+fn a_partial_clone_with_a_missing_object_does_not_fetch() {
+    if !git_has_no_lazy_fetch() {
+        return;
+    }
+    let v = Vendor::new();
+    let scripts = tempfile::tempdir().expect("tempdir");
+    let flag = scripts.path().join("ssh.ran");
+    let script = scripts.path().join("ssh.sh");
+    // It must exit at once: a script that reads its input would leave git waiting for an answer.
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\ntouch '{}'\nexit 1\n", flag.display()),
+    )
+    .expect("write");
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("chmod");
+    let x = v.clone("x");
+    let tree = raw(&x, &["rev-parse", "HEAD^{tree}"]);
+    for (key, value) in [
+        ("core.repositoryformatversion", "1"),
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.promisor", "true"),
+        ("remote.origin.url", "ssh://nowhere.invalid/x"),
+        ("core.sshCommand", script.to_str().expect("utf8")),
+    ] {
+        raw(&x, &["config", key, value]);
+    }
+    let (dir, file) = tree.split_at(2);
+    std::fs::remove_file(x.join(".git/objects").join(dir).join(file)).expect("a loose tree");
+    assert_tripwire_closed(&v, &flag, &|| {
+        // The fetch fails, and so does this `status`.
+        let _ = Command::new("git")
+            .args(["status", "--porcelain"])
+            .current_dir(&x)
+            .output();
+    });
+    let reasons = v.reasons();
+    assert!(reasons[0].contains("could not be checked"), "{reasons:?}");
+}
+
+/// Answers the probe, the one call with no folder, with exit `code`; everything else is the real git.
+struct Probed {
+    code: i32,
+    calls: Recording,
+}
+
+impl Runner for Probed {
+    fn run(&self, cmd: Cmd, timeout: Duration) -> Result<Output, Error> {
+        if cmd.cwd.is_none() {
+            return Ok(Output {
+                code: Some(self.code),
+                stdout: String::new(),
+                stderr: "unknown option: --no-lazy-fetch".to_string(),
+            });
+        }
+        self.calls.run(cmd, timeout)
+    }
+}
+
+#[test]
+fn an_older_git_is_checked_without_no_lazy_fetch() {
+    let repo = Repo::new();
+    let wt = repo.add("fix");
+    let old = Probed {
+        code: 129,
+        calls: Recording(std::cell::RefCell::new(Vec::new())),
+    };
+    std::fs::write(wt.path.join("new.txt"), "x\n").expect("write");
+    assert_eq!(
+        remove_worktree(&old, &repo.root, &wt).expect("runs"),
+        Removal::Kept(vec!["it has untracked files".to_string()])
+    );
+    std::fs::remove_file(wt.path.join("new.txt")).expect("rm");
+    assert_eq!(
+        remove_worktree(&old, &repo.root, &wt).expect("runs"),
+        Removal::Removed
+    );
+    for call in old.calls.0.borrow().iter() {
+        assert!(
+            !call.args.iter().any(|a| a == "--no-lazy-fetch"),
+            "{call:?}"
+        );
+    }
+}
+
+#[test]
+fn a_probe_that_fails_another_way_keeps_the_worktree() {
+    let repo = Repo::new();
+    let wt = repo.add("fix");
+    let broken = Probed {
+        code: 128,
+        calls: Recording(std::cell::RefCell::new(Vec::new())),
+    };
+    assert!(remove_worktree(&broken, &repo.root, &wt).is_err());
+    assert!(wt.path.exists());
+}
+
 #[test]
 fn other_commands_that_config_names_do_not_run() {
     let v = Vendor::new();
@@ -1495,8 +1603,9 @@ fn removal_never_passes_force() {
         })
         .collect();
     assert_eq!(removes.len(), 1);
-    // Every call on the worktree or its repository carries the guards (ADR 0034).
-    for call in calls.iter() {
+    // Every call on the worktree or its repository carries the guards (ADR 0034). The probe for
+    // `--no-lazy-fetch` is on neither.
+    for call in calls.iter().filter(|c| c.cwd.is_some()) {
         assert!(
             call.args.iter().any(|a| a == "core.fsmonitor=false"),
             "{call:?}"

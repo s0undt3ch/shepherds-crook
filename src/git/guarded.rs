@@ -17,8 +17,9 @@ use crate::run::{Cmd, Output, Runner};
 /// config of the folders involved, and of the submodules checked out in them, names. A filter name or
 /// submodule path that cannot be passed on is an error, so the worktree is kept.
 /// `--no-optional-locks` keeps `status` from rewriting the index, which would run the
-/// `post-index-change` hook. A lazy fetch in a partial clone is not covered: it can run
-/// `core.sshCommand`, a remote's `uploadpack` or an `ext::` URL.
+/// `post-index-change` hook. `--no-lazy-fetch` stops a partial clone running `core.sshCommand`, a
+/// remote's `uploadpack` or an `ext::` URL, but only on git 2.45 and later: an older git is checked
+/// without it.
 pub struct Guarded<'a> {
     runner: &'a dyn Runner,
     prefix: Vec<String>,
@@ -32,6 +33,9 @@ const PREFIX: [&str; 5] = [
     "-c",
     "log.showSignature=false",
 ];
+/// Stops a partial clone fetching a missing object, which can run `core.sshCommand`, a remote's
+/// `uploadpack` or an `ext::` URL. git 2.45 added it.
+const NO_LAZY_FETCH: &str = "--no-lazy-fetch";
 const FILTER_COMMANDS: [&str; 3] = ["clean", "smudge", "process"];
 
 impl<'a> Guarded<'a> {
@@ -51,6 +55,9 @@ impl<'a> Guarded<'a> {
             collect(runner, cwd, &mut filters, &mut seen)?;
         }
         let mut prefix: Vec<String> = PREFIX.iter().map(|a| (*a).to_string()).collect();
+        if has_no_lazy_fetch(runner)? {
+            prefix.insert(0, NO_LAZY_FETCH.to_string());
+        }
         for off in filters {
             prefix.push("-c".to_string());
             prefix.push(off);
@@ -86,6 +93,18 @@ impl<'a> Guarded<'a> {
     /// A question whose exit code is the answer: 0 is yes, 1 is no, anything else is an error.
     pub fn yes_no(&self, cwd: &Path, args: &[&str]) -> Result<bool, Error> {
         super::answer(self.run(cwd, args)?, args)
+    }
+}
+
+/// Whether git knows `--no-lazy-fetch`. An older git exits 129 on it, and would fail every call that
+/// carried it. Any other answer is an error, so a git that has the option never runs without it.
+fn has_no_lazy_fetch(runner: &dyn Runner) -> Result<bool, Error> {
+    let args = [NO_LAZY_FETCH, "version"];
+    let out = runner.run(Cmd::new("git").args(args), TIMEOUT)?;
+    match out.code {
+        Some(0) => Ok(true),
+        Some(129) => Ok(false),
+        _ => Err(git_error(&args, out.stderr.trim())),
     }
 }
 

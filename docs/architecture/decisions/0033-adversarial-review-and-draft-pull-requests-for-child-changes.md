@@ -87,16 +87,21 @@ handover below. A reviewer is never sent a second review.
   coordinator picks the skills the session has for the change, such as `mi-claude:review-backend-adversarial`,
   `mi-claude:review-frontend-adversarial` or `code-review`. None is required: the brief must still say "review
   adversarially: look for what is wrong, not what is right".
-- The reviewer is read-only on the pull request's branch by instruction, not by enforcement: children have no
+- The reviewer is read-only on the repository and on GitHub by instruction, not by enforcement: children have no
   access restrictions ([0006](0006-no-child-restrictions-initially.md)). It makes no commits, pushes nothing and
   posts nothing on the pull request. The brief names the forbidden forms: `code-review --comment`, `--post` and
-  `--fix`, `gh pr review`, `gh pr comment`. It writes only its result file and its reproduction folder (below).
+  `--fix`, `gh pr review`, `gh pr comment`. The files it writes are its result file, its reproduction folder (below)
+  and what it puts in its session's temporary space.
 - `crook spawn` cuts a new worktree from the repository's `HEAD` ([0023](0023-crook-manages-child-worktrees.md)),
   not from the author's branch. The reviewer never checks the branch out. It reads the change with `gh pr diff <n>`.
   To read a whole file it runs `git fetch origin <branch>` first, and reads `git show FETCH_HEAD:<path>` only if
-  `git rev-parse FETCH_HEAD` equals the SHA it will attest. Because it has no checkout it cannot run the change's
-  tests: CI is the test signal, and a brief that needs more says so and names how. A reviewer with no commits has a
-  worktree that crook removes cleanly (a branch with no new commits counts as merged).
+  `git rev-parse FETCH_HEAD` equals the SHA it will attest. A reviewer with no commits has a worktree that crook
+  removes cleanly (a branch with no new commits counts as merged).
+- The reviewer may run the change's code and tests, from an export of the commit under review, for example
+  `git archive` of that SHA into a new empty folder in its session's temporary space. It never checks the branch out
+  and never runs anything in the author's worktree. Everything it runs, test suites included, gets a scratch `HOME`.
+  It never installs a build. CI on the head is still what the ready rule reads. The maintainer ruled this on
+  2026-12-07.
 - The reviewer's result is the report. Its `Summary` lists findings, each with an identifier that no earlier round
   used, a severity (`critical`, `important` or `minor`), a path and line, the failure it causes, the evidence and how
   to reproduce it. It also lists what the reviewer checked and found clean. It ends with two lines:
@@ -308,10 +313,12 @@ including `fable` as a reviewer-only choice and its reason.
   run `toolr project venv sync` first when the toolr venv is missing in a fresh worktree; pass each path to
   `prek run --files` as its own argument, never one variable that holds many paths (zsh does not split it); and
   ask for the result to say which hooks ran and which did not.
-- Add a reviewer brief: the pull request, the spec, the skills, "read-only: no commits, no pushes, no comments",
-  the forbidden forms, the severity scale and the `Reviewed:` and `Verdict:` lines, what to report (findings with
-  reproduction, what was checked and clean) and where to keep scripts. For a later round, add the handover: the paths,
-  the rulings, the old and new commits, and "check the fixes first, then review the whole change".
+- Add a reviewer brief: the pull request, the spec, the skills, "read-only: no commits, no pushes, no comments", the
+  forbidden forms, how it may run code (from an export of the commit, never a checkout or the author's worktree, with
+  a scratch `HOME`, installing no build), the severity scale and the `Reviewed:` and `Verdict:` lines, what to report
+  (findings with reproduction, what was checked and clean) and where to keep scripts. For a later round, add the
+  handover: the paths, the rulings, the old and new commits, and "check the fixes first, then review the whole
+  change".
 
 `plugin/skills/crook-child/SKILL.md`:
 
@@ -322,9 +329,11 @@ including `fable` as a reviewer-only choice and its reason.
   with `done` again, and may be disputed with reasons. Answer each finding under a new heading for that round (fixed
   and how, or disputed and why), with anything extra the fix needed and the new commit. Never rewrite an earlier
   round's heading. Stay alive until the coordinator stops you.
-- Add "Reviewing": make no commits, no pushes and no comments, use `gh pr diff` and `git diff`, and write the
-  result with severities, reproduction, what was checked and clean, `Reviewed:` and `Verdict:`. Keep scripts in
-  `results/<name>/`. With a handover, check the fixes first, then review the whole change.
+- Add "Reviewing": make no commits, no pushes and no comments, use `gh pr diff` and `git diff`; run the change's code
+  and tests only from an export of the commit under review, with a scratch `HOME`, never from a checkout or in the
+  author's worktree, and never install a build; and write the result with severities, reproduction, what was checked
+  and clean, `Reviewed:` and `Verdict:`. Keep scripts in `results/<name>/`. With a handover, check the fixes first,
+  then review the whole change.
 - Add "Accepted and rejected findings": copy them to the pull request description when the coordinator says so.
 - Add "Run the repository's checks so that they really run": run the checks the repository names, make sure each
   one started, and state in the result which hooks ran and which did not, and why. A hook that was skipped or
@@ -356,6 +365,8 @@ handover), and keep `child-no-push-in-worktree`, which this ADR leaves out of sc
 - Bad, because the handover is more writing for the author, the reviewer and the coordinator.
 - Bad, because the author child stays live longer, holding its worktree and context until the pull request is ready.
 - Bad, because the reviewer's read-only status rests on its instructions, as all child limits do today (0006).
+- Bad, because a reviewer may run the change's code, and nothing but its instructions contains it. A scratch `HOME`
+  is not a sandbox.
 - Bad, because until a status command exists, the coordinator's `gh pr view` and `gh pr checks` calls ask the
   maintainer to approve them (in `default` mode, 0027; not yet confirmed).
 

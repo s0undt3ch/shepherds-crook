@@ -6,13 +6,13 @@ on:
     branches: [main]
   pull_request:
     # Adding the `ci:full-build` label starts a run that includes macOS. Every other label event is ignored:
-    # its jobs skip, and it has a group of its own so it cannot cancel the PR's real run. Removing
+    # `prepare-ci` and `pre-commit` skip, and every job that needs `prepare-ci` with them, and it has a group of its own so it cannot cancel the PR's real run. Removing
     # `ci:full-build` is ignored too, so a run in progress carries on.
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
 concurrency:
   # A new push to a PR cancels that PR's older runs. Runs on main never cancel each other.
-  # An ignored label event (the `Ignored label event` filter on every job) gets its own group.
+  # An ignored label event (the `if` of `prepare-ci` and `pre-commit`) gets its own group.
   group: >-
     ${{ github.workflow }}-${{ github.event_name }}-${{ github.repository }}-${{
     (github.event.action == 'unlabeled' || (github.event.action == 'labeled' && github.event.label.name != 'ci:full-build'))
@@ -32,7 +32,8 @@ env:
 jobs:
   pre-commit:
     name: Pre-commit
-    # Skips an ignored label event (see `on.pull_request`).
+    # Independent of `prepare-ci`, so its findings arrive even when that job is broken. It therefore carries
+    # its own copy of the ignored label filter.
     if: ${{ !(github.event.action == 'unlabeled' || (github.event.action == 'labeled' && github.event.label.name != 'ci:full-build')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -81,8 +82,8 @@ jobs:
 
   plugin-check:
     name: Plugin checks
-    # Skips an ignored label event (see `on.pull_request`).
-    if: ${{ !(github.event.action == 'unlabeled' || (github.event.action == 'labeled' && github.event.label.name != 'ci:full-build')) }}
+    needs:
+      - prepare-ci
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -134,8 +135,8 @@ jobs:
 
   mod-check:
     name: Mod checks
-    # Skips an ignored label event (see `on.pull_request`).
-    if: ${{ !(github.event.action == 'unlabeled' || (github.event.action == 'labeled' && github.event.label.name != 'ci:full-build')) }}
+    needs:
+      - prepare-ci
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -189,8 +190,8 @@ jobs:
 
   test-linux:
     name: Test (Linux)
-    # Skips an ignored label event (see `on.pull_request`).
-    if: ${{ !(github.event.action == 'unlabeled' || (github.event.action == 'labeled' && github.event.label.name != 'ci:full-build')) }}
+    needs:
+      - prepare-ci
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -277,8 +278,8 @@ jobs:
 
   test-macos:
     name: Test (macOS)
-    # Skips an ignored label event (see `on.pull_request`), and a pull request that is neither labelled nor changes Rust.
-    if: ${{ !(github.event.action == 'unlabeled' || (github.event.action == 'labeled' && github.event.label.name != 'ci:full-build')) && needs.prepare-ci.outputs.run-macos == 'true' }}
+    # Skips a pull request that neither changes Rust nor carries the label.
+    if: needs.prepare-ci.outputs.run-macos == 'true'
     needs:
       - prepare-ci
     runs-on: macos-15
@@ -367,8 +368,8 @@ jobs:
 
   test-tools:
     name: Test (tools)
-    # Skips an ignored label event (see `on.pull_request`).
-    if: ${{ !(github.event.action == 'unlabeled' || (github.event.action == 'labeled' && github.event.label.name != 'ci:full-build')) }}
+    needs:
+      - prepare-ci
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -426,7 +427,8 @@ jobs:
 
   prepare-ci:
     name: Prepare CI
-    # Skips an ignored label event (see `on.pull_request`).
+    # Every job but `pre-commit` and the gate needs this one: if it fails or is skipped, they do not run.
+    # It skips an ignored label event (see `on.pull_request`).
     if: ${{ !(github.event.action == 'unlabeled' || (github.event.action == 'labeled' && github.event.label.name != 'ci:full-build')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

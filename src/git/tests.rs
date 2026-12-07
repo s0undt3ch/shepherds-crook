@@ -1167,6 +1167,83 @@ fn a_filter_only_the_worktree_defines_does_not_run_during_git_worktree_remove() 
 }
 
 #[test]
+fn a_filter_only_a_submodules_config_defines_does_not_run() {
+    let v = Vendor::new();
+    let scripts = tempfile::tempdir().expect("tempdir");
+    let (script, flag) = tripwire(scripts.path(), "filter");
+    let s = script.to_str().expect("utf8");
+    let sub = v.repo.root.parent().expect("parent").join("sub");
+    raw(
+        v.repo.root.parent().expect("parent"),
+        &["init", "-q", "-b", "main", sub.to_str().expect("utf8")],
+    );
+    identify(&sub);
+    commit(&sub, ".gitattributes", "*.txt filter=evil\n");
+    commit(&sub, "s.txt", "s\n");
+    let add = |cwd: &Path, args: &[&str]| {
+        let mut all = vec!["-c", "protocol.file.allow=always"];
+        all.extend_from_slice(args);
+        raw(cwd, &all);
+    };
+    add(
+        &v.repo.root,
+        &["submodule", "add", "-q", sub.to_str().expect("utf8"), "lib"],
+    );
+    // A second submodule that is never initialised in the worktree: its folder is empty.
+    add(
+        &v.repo.root,
+        &[
+            "submodule",
+            "add",
+            "-q",
+            sub.to_str().expect("utf8"),
+            "gone",
+        ],
+    );
+    raw(&v.repo.root, &["commit", "-q", "-m", "submodules"]);
+    let wt = v.repo.add("sm");
+    add(&wt.path, &["submodule", "update", "--init", "-q", "lib"]);
+    let lib = wt.path.join("lib");
+    raw(&lib, &["config", "filter.evil.clean", s]);
+    let rewrite = || std::fs::write(lib.join("s.txt"), "s\n").expect("write");
+
+    // Same bytes as committed, so only the stat differs and git runs the filter to compare.
+    rewrite();
+    raw(
+        &wt.path,
+        &["status", "--porcelain", "--ignore-submodules=none"],
+    );
+    assert!(
+        flag.exists(),
+        "plain git should run the filter in the submodule"
+    );
+    std::fs::remove_file(&flag).expect("rm");
+
+    rewrite();
+    let _ = kept(&v.repo, &wt);
+    assert!(
+        !flag.exists(),
+        "removal_blockers ran the submodule's filter"
+    );
+    rewrite();
+    let _ = remove_worktree(&RealRunner, &v.repo.root, &wt);
+    assert!(
+        !flag.exists(),
+        "git worktree remove ran the submodule's filter"
+    );
+}
+
+#[test]
+fn a_guarded_call_that_fails_is_an_error_with_gits_message() {
+    let repo = Repo::new();
+    let git = Guarded::new(&RealRunner, &repo.root).expect("guard");
+    let err = git
+        .ok(&repo.root, &["rev-parse", "--verify", "no-such-ref"])
+        .expect_err("fails");
+    assert!(matches!(err, Error::Git { .. }), "{err:?}");
+}
+
+#[test]
 fn other_commands_that_config_names_do_not_run() {
     let v = Vendor::new();
     let scripts = tempfile::tempdir().expect("tempdir");

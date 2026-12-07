@@ -10,18 +10,28 @@ use crate::run::{Cmd, Output, Runner};
 
 /// Runs git on a tree whose config and attributes a child can write.
 ///
-/// A child can set `core.fsmonitor`, or a `filter.<name>.clean` that a `.gitattributes` or
-/// `.git/info/attributes` entry selects, and git then runs that command as the maintainer. Git has no
-/// switch for the class, so every call carries `-c core.fsmonitor=false` and an empty override for each
-/// filter command that the config of the folders involved, and of the submodules checked out in them,
-/// names. `--no-optional-locks` keeps `status` from rewriting the index, which would run the
-/// `post-index-change` hook.
+/// A child can set commands in that config, and git then runs them as the maintainer. Git has no switch
+/// for the class, so this guard is best-effort: it covers the listed cases only, and another key may
+/// still run a command. Every call carries `-c core.fsmonitor=false`, `-c log.showSignature=false`
+/// (so `stash list` does not run `gpg.program`) and an empty override for each filter command that the
+/// config of the folders involved, and of the submodules checked out in them, names. A filter name or
+/// submodule path that cannot be passed on is an error, so the worktree is kept.
+/// `--no-optional-locks` keeps `status` from rewriting the index, which would run the
+/// `post-index-change` hook. A lazy fetch in a partial clone is not covered: it can run
+/// `core.sshCommand`, a remote's `uploadpack` or an `ext::` URL.
 pub struct Guarded<'a> {
     runner: &'a dyn Runner,
     prefix: Vec<String>,
 }
 
-const FSMONITOR_OFF: [&str; 3] = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
+/// What every guarded call carries. `log.showSignature` would make `stash list` run `gpg.program`.
+const PREFIX: [&str; 5] = [
+    "--no-optional-locks",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "log.showSignature=false",
+];
 const FILTER_COMMANDS: [&str; 3] = ["clean", "smudge", "process"];
 
 impl<'a> Guarded<'a> {
@@ -40,7 +50,7 @@ impl<'a> Guarded<'a> {
         for cwd in folders {
             collect(runner, cwd, &mut filters, &mut seen)?;
         }
-        let mut prefix: Vec<String> = FSMONITOR_OFF.iter().map(|a| (*a).to_string()).collect();
+        let mut prefix: Vec<String> = PREFIX.iter().map(|a| (*a).to_string()).collect();
         for off in filters {
             prefix.push("-c".to_string());
             prefix.push(off);
@@ -90,7 +100,7 @@ fn collect(
     seen: &mut BTreeSet<PathBuf>,
 ) -> Result<(), Error> {
     let list = |args: &[&str]| -> Result<String, Error> {
-        let mut all: Vec<&str> = FSMONITOR_OFF.to_vec();
+        let mut all: Vec<&str> = PREFIX.to_vec();
         all.extend(args);
         let out = runner.run(
             Cmd::new("git").args(all.iter().copied()).cwd(folder),
@@ -101,22 +111,40 @@ fn collect(
         }
         Ok(out.stdout)
     };
-    filters.extend(
-        list(&["config", "--list", "-z"])?
-            .split('\0')
-            .filter_map(|record| record.split('\n').next())
-            .filter_map(|key| key.strip_prefix("filter."))
-            .filter_map(|rest| rest.rsplit_once('.'))
-            .filter(|(_, var)| FILTER_COMMANDS.contains(&var.to_ascii_lowercase().as_str()))
-            .map(|(name, var)| format!("filter.{name}.{}=", var.to_ascii_lowercase())),
-    );
+    let config = list(&["config", "--list", "-z"])?;
+    let commands = config
+        .split('\0')
+        .filter_map(|record| record.split('\n').next())
+        .filter_map(|key| key.strip_prefix("filter."))
+        .filter_map(|rest| rest.rsplit_once('.'))
+        .map(|(name, var)| (name, var.to_ascii_lowercase()))
+        .filter(|(_, var)| FILTER_COMMANDS.contains(&var.as_str()));
+    for (name, var) in commands {
+        // git splits `-c key=value` at the first `=`, and the runner's text has already lost any byte
+        // that is not UTF-8, so neither name can be overridden.
+        if name.contains(['=', char::REPLACEMENT_CHARACTER]) {
+            return Err(git_error(
+                &["config", "--list"],
+                format!("the filter {name:?} cannot be switched off"),
+            ));
+        }
+        filters.insert(format!("filter.{name}.{var}="));
+    }
     let index = list(&["ls-files", "-s", "-z"])?;
     for path in index
         .split('\0')
         .filter_map(|rec| rec.strip_prefix("160000 "))
         .filter_map(|rec| rec.split_once('\t'))
-        .map(|(_, path)| folder.join(path))
+        .map(|(_, path)| path)
     {
+        // A lossy path names no folder, so the submodule's config would be left unread.
+        if path.contains(char::REPLACEMENT_CHARACTER) {
+            return Err(git_error(
+                &["ls-files", "-s"],
+                format!("the submodule path {path:?} is not valid UTF-8"),
+            ));
+        }
+        let path = folder.join(path);
         let is_checkout = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir())
             && path.join(".git").exists();
         let fresh = std::fs::canonicalize(&path).is_ok_and(|real| seen.insert(real));

@@ -1243,6 +1243,172 @@ fn a_guarded_call_that_fails_is_an_error_with_gits_message() {
     assert!(matches!(err, Error::Git { .. }), "{err:?}");
 }
 
+/// A worktree whose `a.txt` is selected by the filter `name`, defined with `var`, and has only its stat
+/// changed. Returns the flag that the filter's script leaves.
+fn filtered(repo: &Repo, scripts: &Path, name: &[u8], var: &str) -> (Worktree, PathBuf) {
+    use std::os::unix::ffi::OsStrExt;
+    let (script, flag) = tripwire(scripts, "filter");
+    let attributes = [b"*.txt filter=".as_slice(), name, b"\n"].concat();
+    std::fs::write(repo.root.join(".gitattributes"), attributes).expect("write");
+    raw(&repo.root, &["add", ".gitattributes"]);
+    raw(&repo.root, &["commit", "-q", "-m", "attributes"]);
+    let wt = repo.add("fix");
+    let key = [b"filter.".as_slice(), name, b".", var.as_bytes()].concat();
+    let set = Command::new("git")
+        .arg("config")
+        .arg(std::ffi::OsStr::from_bytes(&key))
+        .arg(&script)
+        .current_dir(&repo.root)
+        .status()
+        .expect("git");
+    assert!(set.success());
+    std::fs::write(wt.path.join("a.txt"), "one\n").expect("write");
+    raw(&wt.path, &["status", "--porcelain"]);
+    assert!(flag.exists(), "plain git should run the filter");
+    std::fs::remove_file(&flag).expect("rm");
+    std::fs::write(wt.path.join("a.txt"), "one\n").expect("write");
+    (wt, flag)
+}
+
+#[test]
+fn a_filter_name_that_cannot_be_switched_off_keeps_the_worktree() {
+    for name in [b"a=b".as_slice(), b"e\xff"] {
+        let repo = Repo::new();
+        let scripts = tempfile::tempdir().expect("tempdir");
+        let (wt, flag) = filtered(&repo, scripts.path(), name, "clean");
+        let err = remove_worktree(&RealRunner, &repo.root, &wt).expect_err("kept");
+        let text = err.to_string();
+        assert!(text.contains("cannot be switched off"), "{text}");
+        assert!(!text.contains('\n'), "{text}");
+        assert!(wt.path.exists());
+        assert!(!flag.exists(), "{name:?}: crook ran the filter");
+    }
+}
+
+#[test]
+fn a_process_filter_does_not_run() {
+    let repo = Repo::new();
+    let scripts = tempfile::tempdir().expect("tempdir");
+    let (wt, flag) = filtered(&repo, scripts.path(), b"evil", "process");
+    let _ = remove_worktree(&RealRunner, &repo.root, &wt);
+    assert!(!flag.exists(), "crook ran the process filter");
+}
+
+#[test]
+fn a_smudge_filter_does_not_run_in_a_guarded_call() {
+    let repo = Repo::new();
+    let scripts = tempfile::tempdir().expect("tempdir");
+    let (script, flag) = tripwire(scripts.path(), "filter");
+    commit(&repo.root, ".gitattributes", "*.txt filter=evil\n");
+    let s = script.to_str().expect("utf8");
+    raw(&repo.root, &["config", "filter.evil.smudge", s]);
+    let checkout = ["checkout", "--", "a.txt"];
+    std::fs::remove_file(repo.root.join("a.txt")).expect("rm");
+    raw(&repo.root, &checkout);
+    assert!(flag.exists(), "plain git should run the filter");
+    std::fs::remove_file(&flag).expect("rm");
+    std::fs::remove_file(repo.root.join("a.txt")).expect("rm");
+    let git = Guarded::new(&RealRunner, &repo.root).expect("guard");
+    git.ok(&repo.root, &checkout).expect("checkout");
+    assert!(!flag.exists(), "the guarded checkout ran the filter");
+}
+
+/// APFS refuses a file name that is not UTF-8, so only Linux can make one.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_submodule_path_that_is_not_utf8_keeps_the_worktree() {
+    use std::os::unix::ffi::OsStrExt;
+    let repo = Repo::new();
+    let scripts = tempfile::tempdir().expect("tempdir");
+    let (script, flag) = tripwire(scripts.path(), "filter");
+    let wt = repo.add("fix");
+    let name = std::ffi::OsStr::from_bytes(b"s\xff");
+    let sub = wt.path.join(name);
+    std::fs::create_dir(&sub).expect("mkdir");
+    raw(&sub, &["init", "-q", "-b", "main"]);
+    identify(&sub);
+    commit(&sub, ".gitattributes", "*.txt filter=evil\n");
+    commit(&sub, "s.txt", "s\n");
+    let added = Command::new("git")
+        .arg("add")
+        .arg(name)
+        .current_dir(&wt.path)
+        .output()
+        .expect("git");
+    assert!(added.status.success());
+    raw(&wt.path, &["commit", "-q", "-m", "gitlink"]);
+    raw(
+        &sub,
+        &[
+            "config",
+            "filter.evil.clean",
+            script.to_str().expect("utf8"),
+        ],
+    );
+    let rewrite = || std::fs::write(sub.join("s.txt"), "s\n").expect("write");
+    rewrite();
+    raw(
+        &wt.path,
+        &["status", "--porcelain", "--ignore-submodules=none"],
+    );
+    assert!(flag.exists(), "plain git should run the filter");
+    std::fs::remove_file(&flag).expect("rm");
+    rewrite();
+    let err = remove_worktree(&RealRunner, &repo.root, &wt).expect_err("kept");
+    assert!(err.to_string().contains("not valid UTF-8"), "{err}");
+    assert!(!flag.exists(), "crook ran the submodule's filter");
+}
+
+#[test]
+fn a_submodule_whose_config_cannot_be_listed_fails_the_guard() {
+    let repo = Repo::new();
+    let sub = repo.root.join("lib");
+    std::fs::create_dir(&sub).expect("mkdir");
+    raw(&sub, &["init", "-q", "-b", "main"]);
+    identify(&sub);
+    commit(&sub, "s.txt", "s\n");
+    raw(&repo.root, &["add", "lib"]);
+    std::fs::remove_dir_all(sub.join(".git")).expect("rm");
+    std::fs::write(sub.join(".git"), "garbage\n").expect("write");
+    assert!(Guarded::new(&RealRunner, &repo.root).is_err());
+}
+
+#[test]
+fn a_signed_stash_does_not_run_gpg_program() {
+    let v = Vendor::new();
+    let scripts = tempfile::tempdir().expect("tempdir");
+    let (script, flag) = tripwire(scripts.path(), "gpg");
+    let x = v.clone("x");
+    std::fs::write(x.join("a.txt"), "changed\n").expect("write");
+    raw(&x, &["stash", "-q"]);
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(&x)
+            .output()
+            .expect("git");
+        assert!(out.status.success(), "{args:?}");
+        String::from_utf8(out.stdout).expect("utf8")
+    };
+    // Any junk in a `gpgsig` header is enough for git to start the verifier.
+    let signed = git(&["cat-file", "commit", "stash"]).replacen(
+        "\n\n",
+        "\ngpgsig -----BEGIN PGP SIGNATURE-----\n junk\n -----END PGP SIGNATURE-----\n\n",
+        1,
+    );
+    let object = scripts.path().join("commit");
+    std::fs::write(&object, signed).expect("write");
+    let path = object.to_str().expect("utf8");
+    let id = git(&["hash-object", "-w", "-t", "commit", path]);
+    git(&["stash", "clear"]);
+    git(&["stash", "store", "-m", "signed", id.trim()]);
+    git(&["config", "log.showSignature", "true"]);
+    git(&["config", "gpg.program", script.to_str().expect("utf8")]);
+    assert_tripwire_closed(&v, &flag, &|| {
+        git(&["stash", "list"]);
+    });
+}
+
 #[test]
 fn other_commands_that_config_names_do_not_run() {
     let v = Vendor::new();

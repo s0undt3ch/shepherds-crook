@@ -209,9 +209,10 @@ it is not done.
 Run `crook stop <child>` once you accept its work and the maintainer has agreed in your pane. It marks the child
 `done`, so no later resume brings it back.
 
-crook removes the worktree only when it holds no uncommitted or ignored files and its branch is pushed or merged.
-Pushed means a remote-tracking branch contains the tip. Merged means the tip is an ancestor of the main
-worktree's branch, and a branch with no new commits counts as merged.
+crook removes the worktree only when it holds no uncommitted changes and no untracked files that git does not
+ignore, and no nested repository with uncommitted changes or commits on no remote branch, and its branch is pushed
+or merged. "Uncommitted" includes staged files. Pushed means a remote-tracking branch contains the tip. Merged
+means the tip is an ancestor of the main worktree's branch, and a branch with no new commits counts as merged.
 
 When crook keeps the worktree, it prints a `warning:` line. Tell the maintainer why. Never remove a worktree or
 delete a branch yourself.

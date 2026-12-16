@@ -45,8 +45,11 @@ Do this before any other work. If you are cut off, the file is how a resumed ses
 - Paths in the brief that point inside a repository are relative to the repository's root. Resolve them inside
   your own worktree. Never read or change the main checkout or any other worktree.
 - Commit your work on your branch as you go, so nothing is left uncommitted when the coordinator stops you.
-- crook also keeps the worktree when it holds ignored files, such as build outputs like `target/` or
-  `node_modules/`. Clean them, or say in `Summary` that they are there.
+- crook deletes ignored files, such as `target/`, `node_modules/` or a `.env`, with the worktree. Commit anything
+  you need, or write it outside the worktree.
+- Never clone or initialise a repository inside your worktree, except a git submodule. Put scratch repositories
+  and clones in any folder outside it, such as your session scratchpad, and treat them as disposable. If
+  something must outlive you, ask the maintainer through the question tool.
 - Push, or open a pull request, only when the brief says to. Record any PR URL under `Links`.
 - If the brief names no repository, you run in the flock's folder. Write only your result file and the files the
   brief names.

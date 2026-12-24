@@ -5,24 +5,24 @@ min_version = "2026.11.1"
 # CI runners default to the `minimal` rustup profile, which ships no clippy, so name the
 # components. Keep `rust-version` in Cargo.toml equal to this pin.
 rust = { version = "1.100.1", profile = "minimal", components = "clippy,rustfmt" }
-"cargo:cargo-nextest" = "0.9.152"
-"aqua:taiki-e/cargo-llvm-cov" = "0.9.2"
-prek = "0.6.0"
-uv = "0.13.12"
+"cargo:cargo-nextest" = "0.9.154"
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.4"
+prek = "0.6.2"
+uv = "0.14.0"
 # The mod and its tests, and the Claude Code CLI that validates the plugin. Exact, because an LTS
 # bump changes the bundled npm, which decides how install scripts are handled.
-node = "26.14.0"
+node = "26.15.1"
 git-cliff = "2.14.2"
 typos = "1.53.0"
-rumdl = "v0.3.10"
+rumdl = "v0.4.4"
 gitleaks = "8.30.1"
 shellcheck = "0.12.0"
 # The mod check's rules (tools/ast-grep): a real JavaScript parser, not a hand-written one.
-ast-grep = "0.51.3"
-jactionlint = "v2.7.0"
-gh = "2.106.0"
+ast-grep = "0.51.4"
+jactionlint = "v2.7.2"
+gh = "2.108.0"
 "aqua:s0undt3ch/ToolR" = "0.37.1"
-"github:joshrotenberg/adrs" = "0.13.0"
+"github:joshrotenberg/adrs" = "v0.15.0"
 
 [settings]
 # `mise install` writes and refreshes `mise.lock`; commit it.

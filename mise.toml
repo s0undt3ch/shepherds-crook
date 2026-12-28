@@ -19,7 +19,7 @@ gitleaks = "8.30.1"
 shellcheck = "0.12.0"
 # The mod check's rules (tools/ast-grep): a real JavaScript parser, not a hand-written one.
 ast-grep = "0.51.3"
-jactionlint = "v2.7.0"
+arbitre = "v3.0.0"
 gh = "2.106.0"
 "aqua:s0undt3ch/ToolR" = "0.37.1"
 "github:joshrotenberg/adrs" = "0.13.0"

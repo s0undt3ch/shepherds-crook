@@ -21,7 +21,7 @@ shellcheck = "0.12.0"
 ast-grep = "0.51.3"
 jactionlint = "v2.7.0"
 gh = "2.106.0"
-"aqua:s0undt3ch/ToolR" = "0.37.1"
+"aqua:s0undt3ch/ToolR" = "0.38.0"
 "github:joshrotenberg/adrs" = "0.13.0"
 
 [settings]

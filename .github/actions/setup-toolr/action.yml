@@ -26,7 +26,7 @@ runs:
         echo "version=$version" >> "$GITHUB_OUTPUT"
 
     - name: Setup ToolR
-      uses: s0undt3ch/ToolR@3cd94fc8eb70d0abbb83a78c8f237ef30cfdec63 # v0.37.1
+      uses: s0undt3ch/ToolR@899ab1fbc755604e1ce1ebd9ff465a9d6e7dec97 # v0.38.0
       with:
         version: ${{ steps.pin.outputs.version }}
         cache-prefix: ${{ inputs.cache-prefix }}
